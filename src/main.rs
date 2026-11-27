@@ -1,0 +1,1417 @@
+mod chrome;
+mod complete;
+mod emoji;
+mod format;
+mod hotreload;
+mod markdown;
+mod palette;
+mod preview;
+mod store;
+mod theme;
+mod workspaces;
+
+use adw::prelude::*;
+use gtk::{gdk, gio, glib, pango};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::OnceLock,
+    time::Duration,
+};
+use chrome::ViewMode;
+use store::Note;
+
+const APP_ID: &str = "dev.expressive.Notes";
+
+fn main() -> glib::ExitCode {
+    let app = adw::Application::builder().application_id(APP_ID).build();
+    app.connect_activate(build_ui);
+    app.run()
+}
+
+// ---------- date helpers ----------
+
+fn local(ts: i64) -> glib::DateTime {
+    glib::DateTime::from_unix_local(ts).unwrap_or_else(|_| glib::DateTime::now_local().unwrap())
+}
+
+fn fmt(ts: i64, f: &str) -> String {
+    local(ts).format(f).map(|s| s.to_string()).unwrap_or_default()
+}
+
+fn plural(n: i64, unit: &str) -> String {
+    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+}
+
+/// "5 hours ago" style label.
+fn time_ago(ts: i64) -> String {
+    let d = (glib::real_time() / 1_000_000 - ts).max(0);
+    match d {
+        0..=59 => "just now".into(),
+        60..=3599 => plural(d / 60, "minute"),
+        3600..=86_399 => plural(d / 3600, "hour"),
+        86_400..=604_799 => plural(d / 86_400, "day"),
+        604_800..=2_591_999 => plural(d / 604_800, "week"),
+        _ => fmt(ts, "%b %-d, %Y"),
+    }
+}
+
+/// (done, total) task items outside code fences.
+fn task_counts(text: &str) -> (usize, usize) {
+    let (mut done, mut total, mut fenced) = (0, 0, false);
+    for line in text.lines() {
+        let t = line.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        let rest = ["- ", "* ", "+ "].iter().find_map(|p| t.strip_prefix(p));
+        match rest {
+            Some(r) if r.starts_with("[ ]") => total += 1,
+            Some(r) if r.starts_with("[x]") || r.starts_with("[X]") => {
+                total += 1;
+                done += 1;
+            }
+            _ => {}
+        }
+    }
+    (done, total)
+}
+
+// ---------- icons (Material Design Icons from the Nerd Font) ----------
+
+const ICON_FONT: &str = "JetBrainsMono Nerd Font Propo";
+
+fn has_icon_font() -> bool {
+    static FOUND: OnceLock<bool> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        let ctx = gtk::Label::new(None).pango_context();
+        ctx.font_map()
+            .is_some_and(|m| m.list_families().iter().any(|f| f.name() == ICON_FONT))
+    })
+}
+
+/// A glyph from the icon font, or an Adwaita symbolic icon when the font is missing.
+fn icon(glyph: char, fallback: &str) -> gtk::Widget {
+    if has_icon_font() {
+        gtk::Label::builder().label(glyph.to_string()).css_classes(["glyph"]).build().upcast()
+    } else {
+        gtk::Image::from_icon_name(fallback).upcast()
+    }
+}
+
+const MDI_CLOSE: char = '\u{F0156}';
+const MDI_PLUS: char = '\u{F0415}';
+const MDI_DELETE: char = '\u{F01B4}';
+const MDI_LIST_BULLETED: char = '\u{F0279}';
+const MDI_LIST_NUMBERED: char = '\u{F027B}';
+const MDI_LIST_CHECKS: char = '\u{F0756}';
+const MDI_QUOTE: char = '\u{F0757}';
+const MDI_CODE_BRACES: char = '\u{F0169}';
+const MDI_EYE: char = '\u{F0208}';
+const MDI_PENCIL: char = '\u{F03EB}';
+const MDI_SPLIT: char = '\u{F0BCC}';
+const MDI_EYE_OFF: char = '\u{F0209}';
+const MDI_FULLSCREEN: char = '\u{F0293}';
+const MDI_DOTS: char = '\u{F01D9}';
+const MDI_ARROW_LEFT: char = '\u{F004D}';
+const MDI_ARROW_RIGHT: char = '\u{F0054}';
+const MDI_SIDEBAR: char = '\u{F06FD}';
+const MDI_LINK: char = '\u{F0337}';
+
+/// Two-press confirmation: the first press shows `label` and arms the button for
+/// three seconds, the second press runs `on_confirm`. Returns a handle that disarms.
+fn arm_confirm(btn: &gtk::Button, label: &gtk::Label, on_confirm: impl Fn() + 'static) -> Rc<dyn Fn()> {
+    let armed = Rc::new(Cell::new(false));
+    let timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+    label.set_visible(false);
+
+    let disarm: Rc<dyn Fn()> = {
+        let (armed, timer, btn, label) = (armed.clone(), timer.clone(), btn.clone(), label.clone());
+        Rc::new(move || {
+            if let Some(src) = timer.borrow_mut().take() {
+                src.remove();
+            }
+            armed.set(false);
+            label.set_visible(false);
+            btn.remove_css_class("confirming");
+        })
+    };
+    {
+        let disarm = disarm.clone();
+        let (armed, timer, label) = (armed.clone(), timer.clone(), label.clone());
+        btn.connect_clicked(move |b| {
+            if armed.get() {
+                disarm();
+                on_confirm();
+                return;
+            }
+            armed.set(true);
+            label.set_visible(true);
+            b.add_css_class("confirming");
+            let (armed2, timer2, d) = (armed.clone(), timer.clone(), disarm.clone());
+            let src = glib::timeout_add_local_once(Duration::from_secs(3), move || {
+                timer2.borrow_mut().take();
+                if armed2.get() {
+                    d();
+                }
+            });
+            *timer.borrow_mut() = Some(src);
+        });
+    }
+    disarm
+}
+
+// ---------- app state ----------
+
+/// A reusable checkbox drawn over a task marker. Widgets are pooled because
+/// GtkTextView cannot reliably remove overlay children.
+struct Overlay {
+    check: gtk::CheckButton,
+    mark: Rc<RefCell<Option<gtk::TextMark>>>,
+    last: Cell<(i32, i32)>,
+}
+
+struct Ui {
+    window: adw::ApplicationWindow,
+    list: gtk::ListBox,
+    count: gtk::Label,
+    search: gtk::SearchEntry,
+    buffer: gtk::TextBuffer,
+    view: gtk::TextView,
+    date: gtk::Label,
+    stack: gtk::Stack,
+    format_btn: gtk::MenuButton,
+    preview_btn: gtk::ToggleButton,
+    comp: RefCell<Option<complete::Comp>>,
+    comp_pop: gtk::Popover,
+    comp_list: gtk::ListBox,
+    dismissed: Cell<i32>,
+    accepting: Cell<bool>,
+    sel_pop: gtk::Popover,
+    sel_timer: RefCell<Option<glib::SourceId>>,
+    backlinks: gtk::Box,
+    gutter: gtk::DrawingArea,
+    line_numbers: Cell<bool>,
+    sidebar: gtk::Box,
+    all_bar: gtk::Box,
+    title_label: gtk::Label,
+    nav: gtk::Box,
+    list_title: gtk::Label,
+    focus_mode: Cell<bool>,
+    history: RefCell<Vec<String>>,
+    hist_pos: Cell<usize>,
+    navigating: Cell<bool>,
+    back_btn: gtk::Button,
+    fwd_btn: gtk::Button,
+    mode: Cell<ViewMode>,
+    mode_btns: Vec<gtk::ToggleButton>,
+    editor_scroll: gtk::ScrolledWindow,
+    preview_scroll: gtk::ScrolledWindow,
+    preview_view: gtk::TextView,
+    preview_links: RefCell<Vec<preview::PreviewLink>>,
+    preview_timer: RefCell<Option<glib::SourceId>>,
+    ws_btn: gtk::MenuButton,
+    ws_bar: gtk::Box,
+    ws_css: gtk::CssProvider,
+    edit_ws_btn: gtk::Button,
+    workspaces: RefCell<Vec<store::Workspace>>,
+    selected_ws: RefCell<Option<String>>,
+    delete_btn: gtk::Button,
+    live: Cell<bool>,
+    overlays: RefCell<Vec<Overlay>>,
+    syncing: Rc<Cell<bool>>,
+    ticking: Cell<bool>,
+    last_cursor: Cell<(i32, i32)>,
+    css: gtk::CssProvider,
+    top_disarm: RefCell<Option<Rc<dyn Fn()>>>,
+    notes: RefCell<Vec<Note>>,
+    current: RefCell<Option<String>>,
+    dirty: Cell<bool>,
+    loading: Cell<bool>,
+    save_timer: RefCell<Option<glib::SourceId>>,
+}
+
+fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
+    let title = gtk::Label::builder()
+        .label(&n.title)
+        .xalign(0.0)
+        .hexpand(true)
+        .wrap(true)
+        .wrap_mode(pango::WrapMode::WordChar)
+        .lines(2)
+        .ellipsize(pango::EllipsizeMode::End)
+        .css_classes(["note-row-title"])
+        .build();
+    let confirm_label = gtk::Label::new(Some("Delete?"));
+    let del_content = gtk::Box::builder().spacing(4).halign(gtk::Align::Center).build();
+    del_content.append(&icon(MDI_CLOSE, "window-close-symbolic"));
+    del_content.append(&confirm_label);
+    let del = gtk::Button::builder()
+        .child(&del_content)
+        .tooltip_text("Delete note")
+        .valign(gtk::Align::Start)
+        .css_classes(["row-delete"])
+        .build();
+    {
+        let ui = ui.clone();
+        let id = n.id.clone();
+        arm_confirm(&del, &confirm_label, move || ui.delete_note(&id));
+    }
+    let head = gtk::Box::builder().spacing(8).build();
+    head.append(&title);
+    head.append(&del);
+
+    // meta line: relative time, task progress, workspace tag
+    let meta = gtk::Box::builder().spacing(10).build();
+    meta.append(&gtk::Label::builder().label(time_ago(n.modified)).css_classes(["note-row-time"]).build());
+    let (done, total) = task_counts(&n.text);
+    if total > 0 {
+        let bar = gtk::ProgressBar::builder()
+            .fraction(done as f64 / total as f64)
+            .valign(gtk::Align::Center)
+            .css_classes(["task-bar"])
+            .build();
+        let tasks = gtk::Box::builder().spacing(6).build();
+        tasks.append(&bar);
+        tasks.append(&gtk::Label::builder().label(format!("{done} of {total}")).css_classes(["note-row-tasks"]).build());
+        meta.append(&tasks);
+    }
+    if ui.selected_ws.borrow().is_none() {
+        let ws = n.workspace.as_ref().and_then(|id| ui.workspaces.borrow().iter().find(|w| &w.id == id).cloned());
+        if let Some(w) = ws {
+            meta.append(
+                &gtk::Label::builder()
+                    .label(&w.name)
+                    .ellipsize(pango::EllipsizeMode::End)
+                    .max_width_chars(14)
+                    .css_classes(["ws-tag", &format!("ws-{}", w.id)])
+                    .build(),
+            );
+        }
+    }
+    let snippet = gtk::Label::builder()
+        .label(&n.snippet)
+        .xalign(0.0)
+        .hexpand(true)
+        .ellipsize(pango::EllipsizeMode::End)
+        .css_classes(["note-row-snippet"])
+        .build();
+    let vbox = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).build();
+    vbox.append(&head);
+    vbox.append(&meta);
+    vbox.append(&snippet);
+    let row = gtk::ListBoxRow::new();
+    row.set_child(Some(&vbox));
+    row
+}
+
+impl Ui {
+    fn refresh_list(self: &Rc<Self>) {
+        self.loading.set(true);
+        while let Some(c) = self.list.first_child() {
+            self.list.remove(&c);
+        }
+        let cur = self.current.borrow().clone();
+        let mut selected = None;
+        let count;
+        {
+            let notes = self.notes.borrow();
+            let sel = self.selected_ws.borrow();
+            count = notes.iter().filter(|n| sel.is_none() || n.workspace == *sel).count();
+            for n in notes.iter() {
+                let row = make_row(self, n);
+                self.list.append(&row);
+                if Some(&n.id) == cur.as_ref() {
+                    selected = Some(row);
+                }
+            }
+        }
+        if let Some(r) = selected {
+            self.list.select_row(Some(&r));
+        }
+        self.count.set_text(&format!("{count} note{}", if count == 1 { "" } else { "s" }));
+        let name = match self.selected_ws.borrow().as_ref() {
+            Some(id) => self.workspaces.borrow().iter().find(|w| &w.id == id).map(|w| w.name.clone()).unwrap_or_else(|| "Notes".into()),
+            None => "All notes".into(),
+        };
+        self.list_title.set_text(&name);
+        self.loading.set(false);
+        self.rebuild_ws_bar(); // keeps the per-workspace counts current
+        self.refresh_backlinks();
+    }
+
+    fn current_modified(&self) -> Option<i64> {
+        let id = self.current.borrow().clone()?;
+        self.notes.borrow().iter().find(|n| n.id == id).map(|n| n.modified)
+    }
+
+    /// Write pending edits to disk. Returns true if list order may have changed.
+    fn flush(&self) -> bool {
+        if let Some(src) = self.save_timer.borrow_mut().take() {
+            src.remove();
+        }
+        if !self.dirty.replace(false) {
+            return false;
+        }
+        let Some(id) = self.current.borrow().clone() else { return false };
+        {
+            let mut notes = self.notes.borrow_mut();
+            if let Some(n) = notes.iter_mut().find(|n| n.id == id) {
+                n.save();
+            }
+            notes.sort_by(|a, b| b.modified.cmp(&a.modified));
+        }
+        if let Some(ts) = self.current_modified() {
+            self.date.set_text(&fmt(ts, "%B %-d, %Y at %-I:%M %p"));
+        }
+        true
+    }
+
+    /// Drop the current note if the user left it blank.
+    fn discard_if_blank(&self, keep: Option<&str>) -> bool {
+        let Some(cur) = self.current.borrow().clone() else { return false };
+        if Some(cur.as_str()) == keep {
+            return false;
+        }
+        let blank = self
+            .notes
+            .borrow()
+            .iter()
+            .find(|n| n.id == cur)
+            .is_some_and(|n| n.text.trim().is_empty());
+        if blank {
+            store::remove(&cur);
+            self.notes.borrow_mut().retain(|n| n.id != cur);
+        }
+        blank
+    }
+
+    /// Returns true if the sidebar list needs rebuilding.
+    pub fn refresh_title(&self) {
+        let title = self
+            .current
+            .borrow()
+            .as_ref()
+            .and_then(|id| self.notes.borrow().iter().find(|n| &n.id == id).map(|n| n.title.clone()))
+            .unwrap_or_default();
+        self.title_label.set_text(&title);
+    }
+
+    pub fn save_settings(&self) {
+        store::save_settings(&[
+            ("view_mode", self.mode.get().key().to_string()),
+            ("conceal", self.live.get().to_string()),
+            ("line_numbers", self.line_numbers.get().to_string()),
+        ]);
+    }
+
+    fn disarm_top(&self) {
+        if let Some(d) = self.top_disarm.borrow().as_ref() {
+            d();
+        }
+    }
+
+    fn select_note(self: &Rc<Self>, id: &str) -> bool {
+        self.disarm_top();
+        let mut changed = self.flush();
+        changed |= self.discard_if_blank(Some(id));
+        let found = self
+            .notes
+            .borrow()
+            .iter()
+            .find(|n| n.id == id)
+            .map(|n| (n.text.clone(), n.modified));
+        let Some((text, modified)) = found else { return changed };
+        *self.current.borrow_mut() = Some(id.to_string());
+        self.comp_hide();
+        self.sel_pop.popdown();
+        self.record_history(id);
+        self.loading.set(true);
+        self.buffer.set_text(&text);
+        self.buffer.place_cursor(&self.buffer.start_iter());
+        self.restyle();
+        self.loading.set(false);
+        self.render_preview();
+        self.refresh_title();
+        self.refresh_title();
+        self.date.set_text(&fmt(modified, "%B %-d, %Y at %-I:%M %p"));
+        self.stack.set_visible_child_name("editor");
+        self.format_btn.set_sensitive(true);
+        self.preview_btn.set_sensitive(true);
+        self.ws_btn.set_sensitive(true);
+        self.refresh_ws_btn();
+        self.delete_btn.set_sensitive(true);
+        changed
+    }
+
+    fn show_empty(&self) {
+        self.disarm_top();
+        *self.current.borrow_mut() = None;
+        self.loading.set(true);
+        self.buffer.set_text("");
+        self.loading.set(false);
+        self.date.set_text("");
+        self.refresh_title();
+        self.stack.set_visible_child_name("empty");
+        self.format_btn.set_sensitive(false);
+        self.preview_btn.set_sensitive(false);
+        self.ws_btn.set_sensitive(false);
+        self.refresh_ws_btn();
+        self.delete_btn.set_sensitive(false);
+    }
+
+    fn new_note(self: &Rc<Self>) {
+        // Reuse the current note if it is still blank.
+        let blank = self.current.borrow().is_some() && self.buffer.char_count() == 0;
+        if !blank {
+            self.flush();
+            let mut note = store::create();
+            note.workspace = self.selected_ws.borrow().clone();
+            let id = note.id.clone();
+            {
+                let mut notes = self.notes.borrow_mut();
+                notes.insert(0, note);
+                store::save_assignments(&notes);
+            }
+            self.select_note(&id);
+            self.refresh_list();
+        }
+        self.search.set_text("");
+        self.view.grab_focus();
+    }
+
+    fn delete_note(self: &Rc<Self>, id: &str) {
+        store::remove(id);
+        {
+            let mut notes = self.notes.borrow_mut();
+            notes.retain(|n| n.id != id);
+            store::save_assignments(&notes);
+        }
+        if self.current.borrow().as_deref() == Some(id) {
+            if let Some(src) = self.save_timer.borrow_mut().take() {
+                src.remove();
+            }
+            self.dirty.set(false);
+            *self.current.borrow_mut() = None;
+            let sel = self.selected_ws.borrow().clone();
+            let next = self
+                .notes
+                .borrow()
+                .iter()
+                .find(|n| sel.is_none() || n.workspace == sel)
+                .map(|n| n.id.clone());
+            match next {
+                Some(n) => {
+                    self.select_note(&n);
+                }
+                None => self.show_empty(),
+            }
+        }
+        self.refresh_list();
+    }
+
+    fn cursor_lines(&self) -> (i32, i32) {
+        match self.buffer.selection_bounds() {
+            Some((a, b)) => (a.line(), b.line()),
+            None => {
+                let l = self.buffer.iter_at_mark(&self.buffer.get_insert()).line();
+                (l, l)
+            }
+        }
+    }
+
+    /// Re-style the buffer (live preview hides markup away from the cursor).
+    fn restyle(self: &Rc<Self>) {
+        let cur = self.cursor_lines();
+        self.last_cursor.set(cur);
+        let boxes = markdown::highlight(&self.buffer, self.live.get(), cur);
+
+        self.syncing.set(true);
+        {
+            let mut pool = self.overlays.borrow_mut();
+            for o in pool.iter() {
+                if let Some(m) = o.mark.borrow_mut().take() {
+                    self.buffer.delete_mark(&m);
+                }
+            }
+            while pool.len() < boxes.len() {
+                pool.push(self.new_overlay());
+            }
+            for (i, o) in pool.iter().enumerate() {
+                match boxes.get(i) {
+                    Some(tb) => {
+                        let iter = self.buffer.iter_at_offset(tb.offset);
+                        *o.mark.borrow_mut() = Some(self.buffer.create_mark(None, &iter, true));
+                        o.check.set_active(tb.checked);
+                        o.check.set_visible(true);
+                        o.last.set((-1, -1));
+                    }
+                    None => o.check.set_visible(false),
+                }
+            }
+        }
+        self.syncing.set(false);
+        self.place_overlays();
+        self.settle();
+    }
+
+    fn new_overlay(&self) -> Overlay {
+        let check = gtk::CheckButton::builder()
+            .css_classes(["m3-check"])
+            .focusable(false)
+            .halign(gtk::Align::Start)
+            .valign(gtk::Align::Start)
+            .visible(false)
+            .build();
+        check.set_focus_on_click(false);
+        let mark: Rc<RefCell<Option<gtk::TextMark>>> = Rc::default();
+        {
+            let (buf, mark, syncing) = (self.buffer.clone(), mark.clone(), self.syncing.clone());
+            check.connect_toggled(move |c| {
+                if syncing.get() {
+                    return;
+                }
+                // read before editing: the edit restyles and may remap this widget
+                let checked = c.is_active();
+                let Some(mark) = mark.borrow().clone() else { return };
+                if mark.is_deleted() {
+                    return;
+                }
+                // the mark sits on "[": flip the character after it between " " and "x"
+                let mut a = buf.iter_at_mark(&mark);
+                a.forward_char();
+                let mut b = a;
+                if !b.forward_char() {
+                    return;
+                }
+                buf.begin_user_action();
+                buf.delete(&mut a, &mut b);
+                buf.insert(&mut a, if checked { "x" } else { " " });
+                buf.end_user_action();
+            });
+        }
+        self.view.add_overlay(&check, 0, 0);
+        Overlay { check, mark, last: Cell::new((-1, -1)) }
+    }
+
+    /// Centre each checkbox over the space reserved for its `[ ]`.
+    fn place_overlays(&self) {
+        for o in self.overlays.borrow().iter() {
+            let Some(mark) = o.mark.borrow().clone() else { continue };
+            if mark.is_deleted() || !o.check.is_visible() {
+                continue;
+            }
+            let it = self.buffer.iter_at_mark(&mark);
+            let r = self.view.iter_location(&it);
+            let mut e = it;
+            e.forward_chars(3);
+            let r2 = self.view.iter_location(&e);
+            let (_, w, _, _) = o.check.measure(gtk::Orientation::Horizontal, -1);
+            let (_, h, _, _) = o.check.measure(gtk::Orientation::Vertical, -1);
+            let span = if r2.y() == r.y() { r2.x() - r.x() } else { w };
+            let pos = (r.x() + (span - w) / 2, r.y() + (r.height() - h) / 2);
+            if o.last.get() != pos {
+                o.last.set(pos);
+                self.view.move_overlay(&o.check, pos.0, pos.1);
+            }
+        }
+    }
+
+    /// Text layout settles a few frames after tags change; keep placing until it has.
+    fn settle(self: &Rc<Self>) {
+        if self.ticking.replace(true) {
+            return;
+        }
+        let ui = self.clone();
+        let frames = Cell::new(0);
+        self.view.add_tick_callback(move |_, _| {
+            ui.place_overlays();
+            frames.set(frames.get() + 1);
+            if frames.get() >= 10 {
+                ui.ticking.set(false);
+                glib::ControlFlow::Break
+            } else {
+                glib::ControlFlow::Continue
+            }
+        });
+    }
+
+    fn on_changed(self: &Rc<Self>) {
+        if self.loading.get() {
+            return;
+        }
+        self.restyle();
+        self.schedule_preview();
+        self.update_completion();
+        let Some(id) = self.current.borrow().clone() else { return };
+        let (s, e) = self.buffer.bounds();
+        let text = self.buffer.text(&s, &e, false).to_string();
+        if let Some(n) = self.notes.borrow_mut().iter_mut().find(|n| n.id == id) {
+            n.set_text(text);
+        }
+        self.refresh_title();
+        self.dirty.set(true);
+        if let Some(src) = self.save_timer.borrow_mut().take() {
+            src.remove();
+        }
+        let ui = self.clone();
+        let src = glib::timeout_add_local_once(Duration::from_millis(600), move || {
+            ui.save_timer.borrow_mut().take();
+            if ui.flush() {
+                ui.refresh_list();
+            }
+        });
+        *self.save_timer.borrow_mut() = Some(src);
+    }
+}
+
+// ---------- UI construction ----------
+
+fn fmt_button(label: &str, markup: bool) -> gtk::Button {
+    let b = gtk::Button::new();
+    let l = gtk::Label::new(None);
+    if markup {
+        l.set_markup(label);
+    } else {
+        l.set_text(label);
+    }
+    b.set_child(Some(&l));
+    b.add_css_class("fmt-btn");
+    b
+}
+
+fn fmt_icon_button(glyph: char, fallback: &str, label: &str) -> gtk::Button {
+    let content = gtk::Box::builder().spacing(8).halign(gtk::Align::Center).build();
+    content.append(&icon(glyph, fallback));
+    content.append(&gtk::Label::new(Some(label)));
+    let b = gtk::Button::builder().child(&content).css_classes(["fmt-btn"]).build();
+    b.set_halign(gtk::Align::Fill);
+    b
+}
+
+fn fmt_group(buttons: &[&gtk::Button]) -> gtk::Box {
+    let g = gtk::Box::builder().spacing(4).css_classes(["fmt-group"]).homogeneous(false).build();
+    for b in buttons {
+        g.append(*b);
+    }
+    g
+}
+
+fn build_format_popover(buffer: &gtk::TextBuffer) -> gtk::Popover {
+    let buf = buffer.clone();
+    let hook = |b: &gtk::Button, f: Box<dyn Fn(&gtk::TextBuffer)>| {
+        let buf = buf.clone();
+        b.connect_clicked(move |_| f(&buf));
+    };
+
+    let h1 = fmt_button("Title", false);
+    let h2 = fmt_button("Heading", false);
+    let h3 = fmt_button("Subheading", false);
+    hook(&h1, Box::new(|b| format::toggle_prefix(b, "# ")));
+    hook(&h2, Box::new(|b| format::toggle_prefix(b, "## ")));
+    hook(&h3, Box::new(|b| format::toggle_prefix(b, "### ")));
+
+    let bold = fmt_button("<b>B</b>", true);
+    let italic = fmt_button("<i>I</i>", true);
+    let strike = fmt_button("<s>S</s>", true);
+    let code = fmt_button("<tt>`code`</tt>", true);
+    hook(&bold, Box::new(|b| format::wrap(b, "**", "**", "bold")));
+    hook(&italic, Box::new(|b| format::wrap(b, "*", "*", "italic")));
+    hook(&strike, Box::new(|b| format::wrap(b, "~~", "~~", "strike")));
+    hook(&code, Box::new(|b| format::wrap(b, "`", "`", "code")));
+
+    let bullets = fmt_icon_button(MDI_LIST_BULLETED, "view-list-symbolic", "List");
+    let numbers = fmt_icon_button(MDI_LIST_NUMBERED, "view-list-ordered-symbolic", "Numbered");
+    let tasks = fmt_icon_button(MDI_LIST_CHECKS, "object-select-symbolic", "Tasks");
+    hook(&bullets, Box::new(|b| format::toggle_prefix(b, "- ")));
+    hook(&numbers, Box::new(|b| format::toggle_prefix(b, "1. ")));
+    hook(&tasks, Box::new(|b| format::toggle_prefix(b, "- [ ] ")));
+
+    let quote = fmt_icon_button(MDI_QUOTE, "format-indent-more-symbolic", "Quote");
+    let block = fmt_icon_button(MDI_CODE_BRACES, "utilities-terminal-symbolic", "Code block");
+    let link = fmt_icon_button(MDI_LINK, "insert-link-symbolic", "Link");
+    hook(&quote, Box::new(|b| format::toggle_prefix(b, "> ")));
+    hook(&block, Box::new(|b| format::wrap(b, "```\n", "\n```", "code")));
+    hook(&link, Box::new(|b| format::wrap(b, "[", "](https://)", "text")));
+
+    let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
+    col.append(&fmt_group(&[&h1, &h2, &h3]));
+    col.append(&fmt_group(&[&bold, &italic, &strike, &code]));
+    col.append(&fmt_group(&[&bullets, &numbers, &tasks]));
+    col.append(&fmt_group(&[&quote, &block, &link]));
+
+    let pop = gtk::Popover::new();
+    pop.add_css_class("m3-popover");
+    pop.set_child(Some(&col));
+    pop
+}
+
+fn build_ui(app: &adw::Application) {
+    gtk::Window::set_default_icon_name(APP_ID);
+    // `cargo run` has no installed icon: look in the source tree too
+    #[cfg(debug_assertions)]
+    if let Some(d) = gdk::Display::default() {
+        gtk::IconTheme::for_display(&d).add_search_path(concat!(env!("CARGO_MANIFEST_DIR"), "/data/icons"));
+    }
+    let css = gtk::CssProvider::new();
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().expect("no display"),
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
+    );
+
+    // --- editor ---
+    let buffer = gtk::TextBuffer::new(None);
+    markdown::setup(&buffer);
+    let view = gtk::TextView::with_buffer(&buffer);
+    view.add_css_class("note-text");
+    view.set_wrap_mode(gtk::WrapMode::WordChar);
+    view.set_left_margin(32);
+    view.set_right_margin(32);
+    view.set_top_margin(16);
+    view.set_bottom_margin(48);
+    view.set_pixels_below_lines(4);
+    view.set_pixels_inside_wrap(4);
+    let (comp_pop, comp_list) = complete::build_completion_popover();
+    comp_pop.set_parent(&view);
+    let sel_pop = complete::build_sel_toolbar(&buffer);
+    sel_pop.set_parent(&view);
+    let gutter = chrome::build_gutter(&view);
+    view.set_gutter(gtk::TextWindowType::Left, Some(&gutter));
+    let scroller = gtk::ScrolledWindow::builder().child(&view).vexpand(true).hexpand(true).build();
+
+    // rendered preview pane (read-only, own buffer)
+    let preview_buf = gtk::TextBuffer::new(None);
+    preview::setup(&preview_buf);
+    let preview_view = gtk::TextView::with_buffer(&preview_buf);
+    preview_view.add_css_class("preview-text");
+    preview_view.set_editable(false);
+    preview_view.set_cursor_visible(false);
+    preview_view.set_wrap_mode(gtk::WrapMode::WordChar);
+    preview_view.set_left_margin(32);
+    preview_view.set_right_margin(32);
+    preview_view.set_top_margin(16);
+    preview_view.set_bottom_margin(48);
+    let preview_scroll = gtk::ScrolledWindow::builder()
+        .child(&preview_view)
+        .vexpand(true)
+        .hexpand(true)
+        .visible(false)
+        .css_classes(["preview-pane"])
+        .build();
+    let body = gtk::Box::builder().homogeneous(true).vexpand(true).build();
+    body.append(&scroller);
+    body.append(&preview_scroll);
+
+    let empty = adw::StatusPage::builder()
+        .icon_name("document-edit-symbolic")
+        .title("No note selected")
+        .description("Create a note to get started")
+        .build();
+    let stack = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).build();
+    stack.add_named(&body, Some("editor"));
+    stack.add_named(&empty, Some("empty"));
+
+    let format_btn = gtk::MenuButton::builder()
+        .child(&gtk::Label::new(Some("Aa")))
+        .popover(&build_format_popover(&buffer))
+        .css_classes(["tonal-circle"])
+        .valign(gtk::Align::Center)
+        .build();
+    let preview_btn = gtk::ToggleButton::builder()
+        .child(&icon(MDI_EYE_OFF, "view-conceal-symbolic"))
+        .tooltip_text("Hide markup while editing (Ctrl+Shift+E)")
+        .css_classes(["tonal-circle"])
+        .valign(gtk::Align::Center)
+        .active(true)
+        .build();
+    let mode_btns: Vec<gtk::ToggleButton> = [
+        (MDI_PENCIL, "document-edit-symbolic", "Edit"),
+        (MDI_SPLIT, "view-dual-symbolic", "Side by side (Ctrl+P)"),
+        (MDI_EYE, "view-reveal-symbolic", "Preview (Ctrl+E)"),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, (g, f, tip))| {
+        gtk::ToggleButton::builder()
+            .child(&icon(*g, f))
+            .tooltip_text(*tip)
+            .active(i == 0)
+            .css_classes(["fmt-btn", "mode-btn"])
+            .build()
+    })
+    .collect();
+    let mode_group = gtk::Box::builder().spacing(2).css_classes(["fmt-group", "mode-group"]).valign(gtk::Align::Center).build();
+    for b in &mode_btns {
+        mode_group.append(b);
+    }
+    let ws_btn = gtk::MenuButton::builder()
+        .css_classes(["ws-pill"])
+        .valign(gtk::Align::Center)
+        .tooltip_text("Move to a workspace")
+        .build();
+    ws_btn.set_child(Some(&workspaces::ws_icon("folder")));
+    let ws_popover = gtk::Popover::builder().css_classes(["m3-popover"]).build();
+    ws_btn.set_popover(Some(&ws_popover));
+    let more_btn = gtk::MenuButton::builder()
+        .child(&icon(MDI_DOTS, "view-more-symbolic"))
+        .tooltip_text("More")
+        .css_classes(["tonal-circle"])
+        .valign(gtk::Align::Center)
+        .build();
+    let more_popover = gtk::Popover::builder().css_classes(["m3-popover"]).build();
+    more_btn.set_popover(Some(&more_popover));
+    let top_confirm = gtk::Label::new(Some("Tap to confirm"));
+    let top_content = gtk::Box::builder().spacing(8).halign(gtk::Align::Center).build();
+    top_content.append(&icon(MDI_DELETE, "user-trash-symbolic"));
+    top_content.append(&top_confirm);
+    let delete_btn = gtk::Button::builder()
+        .child(&top_content)
+        .tooltip_text("Move note to trash")
+        .css_classes(["tonal-circle", "danger"])
+        .valign(gtk::Align::Center)
+        .build();
+    let title_label = gtk::Label::builder()
+        .xalign(0.0)
+        .ellipsize(pango::EllipsizeMode::End)
+        .css_classes(["editor-title"])
+        .build();
+    let date = gtk::Label::builder().css_classes(["editor-date"]).halign(gtk::Align::Start).hexpand(true).build();
+
+    let nav_btn = |g: char, f: &str, tip: &str| {
+        gtk::Button::builder()
+            .child(&icon(g, f))
+            .tooltip_text(tip)
+            .css_classes(["tonal-circle"])
+            .valign(gtk::Align::Center)
+            .sensitive(false)
+            .build()
+    };
+    let back_btn = nav_btn(MDI_ARROW_LEFT, "go-previous-symbolic", "Back (Alt+Left)");
+    let fwd_btn = nav_btn(MDI_ARROW_RIGHT, "go-next-symbolic", "Forward (Alt+Right)");
+    let focus_btn = nav_btn(MDI_FULLSCREEN, "view-fullscreen-symbolic", "Distraction free (Ctrl+Shift+D)");
+    focus_btn.set_sensitive(true);
+    let spacer = || gtk::Box::builder().hexpand(true).build();
+
+    let topbar = gtk::Box::builder().spacing(8).margin_top(12).margin_start(12).margin_end(12).build();
+    topbar.append(&back_btn);
+    topbar.append(&fwd_btn);
+    topbar.append(&focus_btn);
+    topbar.append(&spacer());
+    topbar.append(&mode_group);
+    topbar.append(&spacer());
+    topbar.append(&format_btn);
+    topbar.append(&more_btn);
+    topbar.append(&delete_btn);
+    topbar.append(&gtk::WindowControls::new(gtk::PackType::End));
+    let topbar_handle = gtk::WindowHandle::new();
+    topbar_handle.set_child(Some(&topbar));
+
+    // metadata row under the toolbar: workspace pill + date
+    let meta_row = gtk::Box::builder().spacing(12).css_classes(["meta-row"]).build();
+    meta_row.append(&ws_btn);
+    meta_row.append(&date);
+
+    let card = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).css_classes(["editor-card"]).build();
+    card.set_overflow(gtk::Overflow::Hidden);
+    card.append(&topbar_handle);
+    card.append(&title_label);
+    card.append(&meta_row);
+    let backlinks = gtk::Box::builder().spacing(8).css_classes(["backlinks"]).visible(false).build();
+    card.append(&stack);
+    card.append(&backlinks);
+
+    // --- navigation pane: workspaces (like Inkdrop's notebooks) ---
+    let controls = gtk::WindowControls::new(gtk::PackType::Start);
+    let nav_title = gtk::Label::builder().label("Notes").xalign(0.0).css_classes(["sidebar-title"]).build();
+    let nav_head = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(4)
+        .margin_top(16)
+        .margin_start(24)
+        .margin_end(16)
+        .margin_bottom(12)
+        .build();
+    nav_head.append(&controls);
+    nav_head.append(&nav_title);
+    let nav_handle = gtk::WindowHandle::new();
+    nav_handle.set_child(Some(&nav_head));
+
+    let all_bar = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_start(8).margin_end(8).build();
+    let ws_bar = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(2)
+        .margin_start(8)
+        .margin_end(8)
+        .css_classes(["ws-bar"])
+        .build();
+    let edit_ws_btn = gtk::Button::builder()
+        .child(&icon(workspaces::ICON_PENCIL, "document-edit-symbolic"))
+        .tooltip_text("Edit workspace")
+        .css_classes(["tonal-circle", "mini"])
+        .valign(gtk::Align::Center)
+        .visible(false)
+        .build();
+    let add_ws_btn = gtk::Button::builder()
+        .child(&icon(MDI_PLUS, "list-add-symbolic"))
+        .tooltip_text("New workspace")
+        .css_classes(["tonal-circle", "mini"])
+        .valign(gtk::Align::Center)
+        .build();
+    let section = gtk::Box::builder().spacing(6).margin_start(24).margin_end(12).margin_top(16).margin_bottom(4).build();
+    section.append(&gtk::Label::builder().label("Workspaces").xalign(0.0).hexpand(true).css_classes(["nav-section"]).build());
+    section.append(&edit_ws_btn);
+    section.append(&add_ws_btn);
+    let ws_scroll = gtk::ScrolledWindow::builder()
+        .child(&ws_bar)
+        .vexpand(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .build();
+    let nav = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(228).css_classes(["nav-pane"]).build();
+    nav.append(&nav_handle);
+    nav.append(&all_bar);
+    nav.append(&section);
+    nav.append(&ws_scroll);
+
+    // --- note list pane ---
+    let list_title = gtk::Label::builder().label("All notes").xalign(0.0).css_classes(["sidebar-title"]).build();
+    let count = gtk::Label::builder().xalign(0.0).css_classes(["sidebar-count"]).build();
+    let search = gtk::SearchEntry::builder().placeholder_text("Filter").css_classes(["m3-search"]).build();
+    let new_btn = gtk::Button::builder()
+        .child(&icon(MDI_PLUS, "list-add-symbolic"))
+        .tooltip_text("New note (Ctrl+N)")
+        .css_classes(["tonal-circle", "accent"])
+        .valign(gtk::Align::Center)
+        .build();
+    let titles = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
+    titles.append(&list_title);
+    titles.append(&count);
+    titles.set_halign(gtk::Align::Center);
+    list_title.set_xalign(0.5);
+    count.set_xalign(0.5);
+    let nav_toggle = gtk::Button::builder()
+        .child(&icon(MDI_SIDEBAR, "sidebar-show-symbolic"))
+        .tooltip_text("Show or hide the workspace list")
+        .css_classes(["tonal-circle"])
+        .valign(gtk::Align::Center)
+        .build();
+    {
+        let nav = nav.clone();
+        nav_toggle.connect_clicked(move |_| nav.set_visible(!nav.is_visible()));
+    }
+    let list_head = gtk::Box::builder().spacing(8).margin_top(16).margin_start(12).margin_end(12).build();
+    list_head.append(&nav_toggle);
+    list_head.append(&titles);
+    list_head.append(&new_btn);
+    let list_handle = gtk::WindowHandle::new();
+    list_handle.set_child(Some(&list_head));
+
+    search.set_margin_start(12);
+    search.set_margin_end(12);
+    search.set_margin_top(12);
+    search.set_margin_bottom(4);
+
+    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).css_classes(["notes-list"]).build();
+    list.set_margin_bottom(12);
+    let list_scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+    let list_card = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(332).css_classes(["list-card"]).build();
+    list_card.set_overflow(gtk::Overflow::Hidden);
+    list_card.append(&list_handle);
+    list_card.append(&search);
+    list_card.append(&list_scroll);
+
+    let sidebar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    sidebar.append(&nav);
+    sidebar.append(&list_card);
+
+    let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    root.append(&sidebar);
+    root.append(&card);
+
+    let window = adw::ApplicationWindow::builder()
+        .application(app)
+        .title("Notes")
+        .default_width(1320)
+        .default_height(780)
+        .content(&root)
+        .build();
+    window.add_css_class("notes-window");
+
+    let ui = Rc::new(Ui {
+        window: window.clone(),
+        list: list.clone(),
+        count,
+        search: search.clone(),
+        buffer: buffer.clone(),
+        view: view.clone(),
+        date,
+        stack,
+        format_btn,
+        preview_btn: preview_btn.clone(),
+        comp: RefCell::new(None),
+        comp_pop: comp_pop.clone(),
+        comp_list: comp_list.clone(),
+        dismissed: Cell::new(-1),
+        accepting: Cell::new(false),
+        sel_pop: sel_pop.clone(),
+        sel_timer: RefCell::new(None),
+        backlinks: backlinks.clone(),
+        gutter: gutter.clone(),
+        line_numbers: Cell::new(false),
+        sidebar: sidebar.clone(),
+        all_bar: all_bar.clone(),
+        title_label: title_label.clone(),
+        nav: nav.clone(),
+        list_title: list_title.clone(),
+        focus_mode: Cell::new(false),
+        history: RefCell::new(Vec::new()),
+        hist_pos: Cell::new(0),
+        navigating: Cell::new(false),
+        back_btn: back_btn.clone(),
+        fwd_btn: fwd_btn.clone(),
+        mode: Cell::new(ViewMode::Edit),
+        mode_btns: mode_btns.clone(),
+        editor_scroll: scroller.clone(),
+        preview_scroll: preview_scroll.clone(),
+        preview_view: preview_view.clone(),
+        preview_links: RefCell::new(Vec::new()),
+        preview_timer: RefCell::new(None),
+        ws_btn: ws_btn.clone(),
+        ws_bar,
+        ws_css: gtk::CssProvider::new(),
+        edit_ws_btn: edit_ws_btn.clone(),
+        workspaces: RefCell::new(store::load_workspaces()),
+        selected_ws: RefCell::new(None),
+        delete_btn: delete_btn.clone(),
+        live: Cell::new(true),
+        overlays: RefCell::new(Vec::new()),
+        syncing: Rc::new(Cell::new(false)),
+        ticking: Cell::new(false),
+        last_cursor: Cell::new((0, 0)),
+        css,
+        top_disarm: RefCell::new(None),
+        notes: RefCell::new(store::load_all()),
+        current: RefCell::new(None),
+        dirty: Cell::new(false),
+        loading: Cell::new(false),
+        save_timer: RefCell::new(None),
+    });
+
+    // search + workspace filter
+    {
+        let ui = ui.clone();
+        list.set_filter_func(move |row| {
+            let notes = ui.notes.borrow();
+            let Some(n) = notes.get(row.index() as usize) else { return false };
+            if let Some(ws) = ui.selected_ws.borrow().as_ref() {
+                if n.workspace.as_ref() != Some(ws) {
+                    return false;
+                }
+            }
+            let q = ui.search.text().to_lowercase();
+            q.is_empty() || n.text.to_lowercase().contains(&q)
+        });
+    }
+    {
+        let ui = ui.clone();
+        search.connect_search_changed(move |_| {
+            ui.list.invalidate_filter();
+            ui.list.invalidate_headers();
+        });
+    }
+    {
+        let ui = ui.clone();
+        list.connect_row_selected(move |_, row| {
+            if ui.loading.get() {
+                return;
+            }
+            let Some(row) = row else { return };
+            let id = ui.notes.borrow().get(row.index() as usize).map(|n| n.id.clone());
+            let Some(id) = id else { return };
+            if ui.current.borrow().as_deref() == Some(id.as_str()) {
+                return;
+            }
+            if ui.select_note(&id) {
+                let ui = ui.clone();
+                glib::idle_add_local_once(move || ui.refresh_list());
+            }
+        });
+    }
+    {
+        let ui = ui.clone();
+        buffer.connect_changed(move |_| ui.on_changed());
+    }
+    {
+        let ui = ui.clone();
+        new_btn.connect_clicked(move |_| ui.new_note());
+    }
+    {
+        let u2 = ui.clone();
+        let disarm = arm_confirm(&delete_btn, &top_confirm, move || {
+            let id = u2.current.borrow().clone();
+            if let Some(id) = id {
+                u2.delete_note(&id);
+            }
+        });
+        *ui.top_disarm.borrow_mut() = Some(disarm);
+    }
+    {
+        let ui = ui.clone();
+        window.connect_close_request(move |_| {
+            ui.flush();
+            ui.discard_if_blank(None);
+            glib::Propagation::Proceed
+        });
+    }
+
+    for (i, b) in mode_btns.iter().enumerate() {
+        let ui = ui.clone();
+        b.connect_clicked(move |_| ui.set_mode([ViewMode::Edit, ViewMode::Split, ViewMode::Preview][i]));
+    }
+    {
+        let click = gtk::GestureClick::new();
+        let ui = ui.clone();
+        click.connect_released(move |_, _, x, y| ui.preview_click(x, y));
+        preview_view.add_controller(click);
+    }
+
+    {
+        let ui2 = ui.clone();
+        more_popover.connect_show(move |p| ui2.fill_more_popover(p));
+        let ui2 = ui.clone();
+        back_btn.connect_clicked(move |_| ui2.nav(-1));
+        let ui2 = ui.clone();
+        fwd_btn.connect_clicked(move |_| ui2.nav(1));
+        // keep line numbers fresh
+        let g = gutter.clone();
+        buffer.connect_changed(move |_| g.queue_draw());
+        let g = gutter.clone();
+        scroller.vadjustment().connect_value_changed(move |_| g.queue_draw());
+        let g = gutter.clone();
+        buffer.connect_notify_local(Some("cursor-position"), move |_, _| g.queue_draw());
+    }
+
+    {
+        // Ctrl+click follows [[note links]]
+        let click = gtk::GestureClick::new();
+        let ui2 = ui.clone();
+        click.connect_pressed(move |g, _, x, y| {
+            if g.current_event_state().contains(gdk::ModifierType::CONTROL_MASK) && ui2.editor_click(x, y) {
+                g.set_state(gtk::EventSequenceState::Claimed);
+            }
+        });
+        view.add_controller(click);
+    }
+    {
+        let ui2 = ui.clone();
+        comp_list.connect_row_activated(move |_, row| ui2.comp_accept_at(Some(row.index() as usize)));
+        let ui2 = ui.clone();
+        view.connect_has_focus_notify(move |v| {
+            if !v.has_focus() && !ui2.accepting.get() {
+                ui2.comp_hide();
+            }
+        });
+    }
+
+    {
+        let ui2 = ui.clone();
+        add_ws_btn.connect_clicked(move |_| ui2.open_workspace_dialog(None));
+        let ui2 = ui.clone();
+        focus_btn.connect_clicked(move |_| ui2.set_focus_mode(!ui2.focus_mode.get()));
+    }
+
+    // live preview: toggle, cursor-driven reveal, keep checkboxes aligned on resize
+    {
+        let ui = ui.clone();
+        preview_btn.connect_toggled(move |b| {
+            ui.live.set(b.is_active());
+            ui.restyle();
+        });
+    }
+    {
+        let ui = ui.clone();
+        buffer.connect_notify_local(Some("cursor-position"), move |_, _| {
+            if !ui.loading.get() {
+                ui.update_completion();
+                ui.schedule_sel_toolbar();
+            }
+            if !ui.loading.get() && ui.cursor_lines() != ui.last_cursor.get() {
+                ui.restyle();
+            }
+        });
+    }
+    {
+        // content height changes when the text reflows (window resize, edits)
+        let ui = ui.clone();
+        scroller.vadjustment().connect_changed(move |_| {
+            ui.place_overlays();
+            ui.settle();
+        });
+    }
+
+    // Enter continues markdown lists
+    {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let b = buffer.clone();
+        let ui2 = ui.clone();
+        keys.connect_key_pressed(move |_, key, _, state| {
+            // completion popup captures navigation keys while it is open
+            if ui2.comp_visible() {
+                match key {
+                    gdk::Key::Down => {
+                        ui2.comp_move(1);
+                        return glib::Propagation::Stop;
+                    }
+                    gdk::Key::Up => {
+                        ui2.comp_move(-1);
+                        return glib::Propagation::Stop;
+                    }
+                    gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::Tab => {
+                        ui2.comp_accept();
+                        return glib::Propagation::Stop;
+                    }
+                    gdk::Key::Escape => {
+                        ui2.comp_dismiss();
+                        return glib::Propagation::Stop;
+                    }
+                    _ => {}
+                }
+            }
+            let plain = !state.intersects(
+                gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::ALT_MASK,
+            );
+            if plain && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && format::handle_enter(&b) {
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        view.add_controller(keys);
+    }
+
+    // actions + shortcuts
+    let add_action = |name: &str, accel: &str, f: Box<dyn Fn()>| {
+        let a = gio::SimpleAction::new(name, None);
+        a.connect_activate(move |_, _| f());
+        window.add_action(&a);
+        app.set_accels_for_action(&format!("win.{name}"), &[accel]);
+    };
+    {
+        let ui = ui.clone();
+        add_action("new-note", "<Control>n", Box::new(move || ui.new_note()));
+    }
+    {
+        let ui = ui.clone();
+        add_action("find", "<Control>f", Box::new(move || {
+            ui.search.grab_focus();
+        }));
+    }
+    {
+        let ui = ui.clone();
+        add_action("palette", "<Control>k", Box::new(move || ui.open_palette()));
+    }
+    {
+        let ui = ui.clone();
+        add_action("nav-back", "<Alt>Left", Box::new(move || ui.nav(-1)));
+    }
+    {
+        let ui = ui.clone();
+        add_action("nav-forward", "<Alt>Right", Box::new(move || ui.nav(1)));
+    }
+    {
+        let ui = ui.clone();
+        add_action("focus-mode", "<Control><Shift>d", Box::new(move || ui.set_focus_mode(!ui.focus_mode.get())));
+    }
+    {
+        let ui = ui.clone();
+        add_action("mode-preview", "<Control>e", Box::new(move || ui.toggle_mode(ViewMode::Preview)));
+    }
+    {
+        let ui = ui.clone();
+        add_action("mode-split", "<Control>p", Box::new(move || ui.toggle_mode(ViewMode::Split)));
+    }
+    {
+        let b = preview_btn.clone();
+        add_action("live-preview", "<Control><Shift>e", Box::new(move || b.set_active(!b.is_active())));
+    }
+    {
+        let b = buffer.clone();
+        add_action("bold", "<Control>b", Box::new(move || format::wrap(&b, "**", "**", "bold")));
+    }
+    {
+        let b = buffer.clone();
+        add_action("italic", "<Control>i", Box::new(move || format::wrap(&b, "*", "*", "italic")));
+    }
+
+    // Colours come from the GTK theme. Watch the user's theme files and
+    // re-apply on any change (also covers dark/light switches).
+    ui.css.load_from_string(&theme::css());
+    markdown::apply_theme(&view);
+    preview::apply_theme(&preview_view);
+    let watcher = {
+        let v = view.clone();
+        let pv = preview_view.clone();
+        hotreload::ThemeWatcher::start(&gdk::Display::default().expect("no display"), move || {
+            let (v, pv) = (v.clone(), pv.clone());
+            // give GTK a moment to restyle before reading colours back
+            glib::timeout_add_local_once(Duration::from_millis(60), move || {
+                markdown::apply_theme(&v);
+                preview::apply_theme(&pv);
+            });
+        })
+    };
+    // keep the watcher alive for the lifetime of the window
+    window.connect_destroy(move |_| {
+        let _ = &watcher;
+    });
+    view.connect_map(|v| markdown::apply_theme(v));
+    preview_view.connect_map(|v| preview::apply_theme(v));
+
+    // workspaces
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().expect("no display"),
+        &ui.ws_css,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 3,
+    );
+    ui.apply_ws_css();
+    {
+        let ui2 = ui.clone();
+        ws_popover.connect_show(move |p| ui2.fill_ws_popover(p));
+    }
+    {
+        let ui = ui.clone();
+        edit_ws_btn.connect_clicked(move |_| {
+            let sel = ui.selected_ws.borrow().clone();
+            let ws = sel.and_then(|id| ui.workspaces.borrow().iter().find(|w| w.id == id).cloned());
+            if let Some(ws) = ws {
+                ui.open_workspace_dialog(Some(ws));
+            }
+        });
+    }
+    ui.rebuild_ws_bar();
+
+    // initial state
+    let first = ui.notes.borrow().first().map(|n| n.id.clone());
+    match first {
+        Some(id) => {
+            ui.select_note(&id);
+        }
+        None => ui.show_empty(),
+    }
+    ui.refresh_list();
+    let _ = &ui.window;
+    // restore saved view settings
+    let st = store::load_settings();
+    if st.get("conceal").is_some_and(|v| v == "false") {
+        preview_btn.set_active(false);
+    }
+    if st.get("line_numbers").is_none_or(|v| v == "true") {
+        ui.set_line_numbers(true);
+    }
+    ui.set_mode(ViewMode::from_key(st.get("view_mode").map_or("edit", |s| s.as_str())));
+    window.present();
+}
