@@ -348,7 +348,7 @@ impl Ui {
             let ui = self.clone();
             vim_group.add(&switch_row(
                 "Vim keybindings",
-                "Modal editing: h j k l w b e 0 ^ $ gg G f t, d c y with motions and iw/aw, v / V, x p P u J r ~ o O i a I A, counts, Ctrl+r",
+                "Modal editing: h j k l w b e 0 ^ $ gg G f t, d c y with motions and iw/aw, v / V, x p P u J r ~ o O i a I A, counts, Ctrl+r, and / ? n N * # to search the note",
                 self.vim_on.get(),
                 move |on| ui.set_vim(on),
             ));
@@ -359,7 +359,26 @@ impl Ui {
         let disp = adw::PreferencesGroup::builder().title("Display").build();
         {
             let ui = self.clone();
-            disp.add(&switch_row("Line numbers", "Show a gutter with line numbers", self.line_numbers.get(), move |on| ui.set_line_numbers(on)));
+            let rel = {
+                let ui = self.clone();
+                let r = switch_row(
+                    "Relative line numbers",
+                    "Show the distance from the cursor line (like Vim's relativenumber); the cursor line keeps its real number",
+                    self.relative_numbers.get(),
+                    move |on| ui.set_relative_numbers(on),
+                );
+                r.set_sensitive(self.line_numbers.get());
+                r
+            };
+            let line_row = {
+                let rel = rel.clone();
+                switch_row("Line numbers", "Show a gutter with line numbers", self.line_numbers.get(), move |on| {
+                    ui.set_line_numbers(on);
+                    rel.set_sensitive(on);
+                })
+            };
+            disp.add(&line_row);
+            disp.add(&rel);
         }
         {
             let ui = self.clone();

@@ -22,7 +22,7 @@ Notes are plain `.md` files, so they are yours: no database, no lock-in, easy to
 - **Emoji**: type `:rocket` and pick from the list.
 - **Note links**: `[[Another note]]` with a picker, Ctrl+click to follow (missing notes are created), and a
   "Linked from" bar showing backlinks.
-- Line numbers, distraction-free mode, back/forward through recently visited notes.
+- Line numbers (optionally **relative**), distraction-free mode, back/forward through recently visited notes.
 
 **Organising**
 - **Workspaces** with your own colours and icons (work, personal, ...), shown in a navigation column with counts.
@@ -34,7 +34,8 @@ Notes are plain `.md` files, so they are yours: no database, no lock-in, easy to
 - **Themes**: follow your GTK theme, pick one of eight built-in themes (Material, Midnight, Nord, Catppuccin,
   Gruvbox, Solarized, Paper) or **create your own** with a live preview.
 - **Spell checking** with Hunspell dictionaries, several languages at once, suggestions on right-click.
-- **Vim motions**: normal / insert / visual modes, counts, `d` `c` `y` with motions, text objects `iw` / `aw`.
+- **Vim motions**: normal / insert / visual modes, counts, `d` `c` `y` with motions, text objects `iw` / `aw`, and
+  `/` `?` `n` `N` `*` `#` to search inside the note (incremental, with highlighting).
 - **Customisable keybindings** for every action.
 - **Show or hide** almost any part of the UI for a cleaner look.
 - Themes also follow edits to `~/.config/gtk-4.0/gtk.css` live, without a restart.

@@ -152,6 +152,7 @@ pub fn setup(buf: &gtk::TextBuffer) {
     mk("task", &[("letter-spacing", pango::SCALE.to_value())]);
     mk("hidden", &[("scale", s(0.05))]);
     mk("misspelled", &[("underline", pango::Underline::Error.to_value())]);
+    mk("searchmatch", &[]);
 }
 
 /// Pull tag colours from the live theme (via the widget's CSS named colours).
@@ -182,6 +183,7 @@ pub fn apply_theme(view: &gtk::TextView) {
     }
     set("marker", "foreground-rgba", "m3_outline");
     set("misspelled", "underline-rgba", "destructive_color");
+    set("searchmatch", "background-rgba", "m3_search_bg");
     // hidden markup and the `[ ]` under a checkbox are painted in the page colour
     set("hidden", "foreground-rgba", "m3_surface");
     set("task", "foreground-rgba", "m3_surface");

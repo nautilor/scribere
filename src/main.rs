@@ -202,6 +202,12 @@ struct Ui {
     backlinks: gtk::Box,
     gutter: gtk::DrawingArea,
     line_numbers: Cell<bool>,
+    relative_numbers: Rc<Cell<bool>>,
+    find: RefCell<vim::FindState>,
+    find_bar: gtk::Box,
+    find_entry: gtk::Entry,
+    find_label: gtk::Label,
+    find_count: gtk::Label,
     sidebar: gtk::Paned,
     app: adw::Application,
     theme_css: gtk::CssProvider,
@@ -548,6 +554,7 @@ impl Ui {
         self.last_cursor.set(cur);
         let boxes = markdown::highlight(&self.buffer, self.live.get(), cur);
         self.apply_spell();
+        self.apply_search();
 
         self.syncing.set(true);
         {
@@ -799,7 +806,8 @@ fn build_ui(app: &adw::Application) {
     comp_pop.set_parent(&view);
     let sel_pop = complete::build_sel_toolbar(&buffer);
     sel_pop.set_parent(&view);
-    let gutter = chrome::build_gutter(&view);
+    let relative_numbers = Rc::new(Cell::new(store::load_settings().get("relative_numbers").is_some_and(|v| v == "true")));
+    let gutter = chrome::build_gutter(&view, relative_numbers.clone());
     view.set_gutter(gtk::TextWindowType::Left, Some(&gutter));
     let scroller = gtk::ScrolledWindow::builder().child(&view).vexpand(true).hexpand(true).build();
 
@@ -943,7 +951,16 @@ fn build_ui(app: &adw::Application) {
     card.append(&title_label);
     card.append(&meta_row);
     let backlinks = gtk::Box::builder().spacing(8).css_classes(["backlinks"]).visible(false).build();
+    // Vim "/" search bar
+    let find_label = gtk::Label::builder().label("/").css_classes(["find-prefix"]).build();
+    let find_entry = gtk::Entry::builder().placeholder_text("Search in note").hexpand(true).css_classes(["find-entry"]).build();
+    let find_count = gtk::Label::builder().css_classes(["find-count"]).build();
+    let find_bar = gtk::Box::builder().spacing(10).css_classes(["find-bar"]).visible(false).build();
+    find_bar.append(&find_label);
+    find_bar.append(&find_entry);
+    find_bar.append(&find_count);
     card.append(&stack);
+    card.append(&find_bar);
     card.append(&backlinks);
 
     // --- navigation pane: workspaces (like Inkdrop's notebooks) ---
@@ -1145,6 +1162,12 @@ fn build_ui(app: &adw::Application) {
         backlinks: backlinks.clone(),
         gutter: gutter.clone(),
         line_numbers: Cell::new(false),
+        relative_numbers: relative_numbers.clone(),
+        find: RefCell::new(vim::FindState::default()),
+        find_bar: find_bar.clone(),
+        find_entry: find_entry.clone(),
+        find_label: find_label.clone(),
+        find_count: find_count.clone(),
         sidebar: sidebar.clone(),
         app: app.clone(),
         theme_css: theme_css.clone(),
@@ -1316,6 +1339,25 @@ fn build_ui(app: &adw::Application) {
         add_ws_btn.connect_clicked(move |_| ui2.open_workspace_dialog(None));
         let ui2 = ui.clone();
         focus_btn.connect_clicked(move |_| ui2.set_focus_mode(!ui2.focus_mode.get()));
+    }
+
+    {
+        // Vim search bar: incremental search while typing, Enter keeps it, Escape cancels
+        let ui2 = ui.clone();
+        find_entry.connect_changed(move |e| ui2.find_changed(&e.text()));
+        let ui2 = ui.clone();
+        find_entry.connect_activate(move |_| ui2.find_commit());
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let ui2 = ui.clone();
+        keys.connect_key_pressed(move |_, key, _, _| {
+            if key == gdk::Key::Escape {
+                ui2.find_cancel();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        find_entry.add_controller(keys);
     }
 
     // live preview: toggle, cursor-driven reveal, keep checkboxes aligned on resize

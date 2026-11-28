@@ -620,3 +620,15 @@ Positions are saved (debounced) as `pane.nav` and `pane.sidebar` in `settings.ts
 
 The app is called **Scribere** (Latin, "to write"). App id `dev.scribere.Scribere`, binary `scribere`, data in
 `~/.local/share/scribere/`.
+
+### 15.4 Relative line numbers
+Settings > Editor > Display: "Relative line numbers" (needs line numbers on; key `relative_numbers`). Every line shows its
+distance from the cursor line, and the cursor line keeps its real number (Vim's hybrid `number` + `relativenumber`).
+
+### 15.5 Vim search
+In normal mode `/` (forward) and `?` (backward) open a search bar under the editor: the view jumps to the first match
+**while you type** and a `current/total` counter is shown. Enter keeps the position and remembers the search, Escape
+returns to where it started; an empty Enter repeats the previous search. All matches are highlighted (accent tint)
+until Escape is pressed in normal mode. `n` / `N` repeat in the same / opposite direction (with counts, wrapping around);
+`*` / `#` search the word under the cursor as a whole word. Matching is literal text, case-insensitive unless the
+pattern contains an uppercase letter (smartcase). `n`/`N` work as motions, so `dn` deletes up to the next match.

@@ -16,6 +16,22 @@ pub enum Mode {
     VisualLine,
 }
 
+/// State of the `/` search (pattern, direction, highlight).
+#[derive(Default)]
+pub struct FindState {
+    /// pattern currently highlighted
+    pub pattern: String,
+    pub whole: bool,
+    pub forward: bool,
+    pub active: bool,
+    /// cursor when the search bar opened (restored on Escape)
+    pub origin: usize,
+    /// last committed search, used by n / N
+    pub last: String,
+    pub last_whole: bool,
+    pub last_forward: bool,
+}
+
 #[derive(Default)]
 pub struct Vim {
     pub mode: Mode,
@@ -254,6 +270,7 @@ impl Ui {
             let mut v = std::mem::take(&mut *self.vim.borrow_mut());
             self.vim_to_normal(&mut v);
             *self.vim.borrow_mut() = v;
+            self.find_clear();
             self.update_vim_ui();
             return true;
         }
@@ -422,6 +439,21 @@ impl Ui {
                 // gg
                 let line = if has_count { (n - 1).min(last_line(t)) } else { 0 };
                 m(first_nonblank(t, line_start_of(t, line)), true, false)
+            }
+            'n' | 'N' => {
+                let (pat, whole, fwd) = {
+                    let f = self.find.borrow();
+                    (f.last.clone(), f.last_whole, f.last_forward)
+                };
+                if pat.is_empty() {
+                    return None;
+                }
+                let back = if key == 'n' { !fwd } else { fwd };
+                let mut p = i;
+                for _ in 0..n {
+                    p = self.find_target(t, p, back, &pat, whole)?;
+                }
+                m(p, false, false)
             }
             '}' => {
                 let mut line = line_no(t, i);
@@ -621,7 +653,57 @@ impl Ui {
         }
 
         // motions
-        if matches!(ch, 'h' | 'j' | 'k' | 'l' | 'w' | 'W' | 'b' | 'B' | 'e' | 'E' | '0' | '^' | '$' | 'G' | '{' | '}') {
+        if matches!(ch, 'n' | 'N') {
+            // re-arm the highlight for the last search
+            let mut f = self.find.borrow_mut();
+            f.pattern = f.last.clone();
+            f.whole = f.last_whole;
+            f.active = !f.pattern.is_empty();
+            drop(f);
+            self.refresh_search_tags();
+        }
+        if matches!(ch, '*' | '#') && !visual {
+            // search for the word under the cursor
+            if i < t.len() && class(t[i], false) == 1 {
+                let (mut s, mut e) = (i, i);
+                while s > 0 && class(t[s - 1], false) == 1 {
+                    s -= 1;
+                }
+                while e < t.len() && class(t[e], false) == 1 {
+                    e += 1;
+                }
+                let word: String = t[s..e].iter().collect();
+                let forward = ch == '*';
+                {
+                    let mut f = self.find.borrow_mut();
+                    f.pattern = word.clone();
+                    f.last = word.clone();
+                    f.whole = true;
+                    f.last_whole = true;
+                    f.forward = forward;
+                    f.last_forward = forward;
+                    f.active = true;
+                }
+                self.refresh_search_tags();
+                let mut p = s;
+                let mut ok = true;
+                for _ in 0..n {
+                    match self.find_target(&t, p, !forward, &word, true) {
+                        Some(x) => p = x,
+                        None => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if ok {
+                    self.finish_motion(v, &t, i, Motion { target: p, linewise: false, inclusive: false }, 'n');
+                }
+            }
+            v.count.clear();
+            return;
+        }
+        if matches!(ch, 'h' | 'j' | 'k' | 'l' | 'w' | 'W' | 'b' | 'B' | 'e' | 'E' | '0' | '^' | '$' | 'G' | '{' | '}' | 'n' | 'N') {
             let total = if v.op.is_some() { v.op_count.max(1) * n } else { n };
             let counted = has_count || v.op_count > 1;
             if let Some(mo) = self.motion(v, &t, i, ch, total, counted, v.op.is_some()) {
@@ -733,6 +815,7 @@ impl Ui {
                     self.vset(clamp_normal(&t, at + rep.chars().count().saturating_sub(1)));
                 }
             }
+            '/' | '?' if !visual => self.find_open(ch == '/'),
             'u' => self.buffer.undo(),
             'J' => {
                 for _ in 0..n.max(2) - 1 {
@@ -774,5 +857,174 @@ impl Ui {
             }
             _ => {}
         }
+    }
+}
+
+// ---------------------------------------------------------------- search
+
+/// Every occurrence of `pat` as char ranges. Case-insensitive unless the pattern has an uppercase
+/// letter (Vim's "smartcase"); `whole` requires word boundaries around the match.
+fn find_all(t: &[char], pat: &str, whole: bool) -> Vec<(usize, usize)> {
+    let p: Vec<char> = pat.chars().collect();
+    if p.is_empty() || t.len() < p.len() {
+        return vec![];
+    }
+    let sensitive = p.iter().any(|c| c.is_uppercase());
+    let norm = |c: char| if sensitive { c } else { c.to_lowercase().next().unwrap_or(c) };
+    let pl: Vec<char> = p.iter().map(|c| norm(*c)).collect();
+    let tl: Vec<char> = t.iter().map(|c| norm(*c)).collect();
+    let wc = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + pl.len() <= tl.len() {
+        if tl[i..i + pl.len()] == pl[..] {
+            let e = i + pl.len();
+            if !whole || ((i == 0 || !wc(t[i - 1])) && (e >= t.len() || !wc(t[e]))) {
+                out.push((i, e));
+                i = e;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+impl Ui {
+    /// Start of the next match after (or, backwards, before) `i`, wrapping around.
+    fn find_target(&self, t: &[char], i: usize, backward: bool, pat: &str, whole: bool) -> Option<usize> {
+        let m = find_all(t, pat, whole);
+        if backward {
+            m.iter().rev().find(|(s, _)| *s < i).or(m.last()).map(|(s, _)| *s)
+        } else {
+            m.iter().find(|(s, _)| *s > i).or(m.first()).map(|(s, _)| *s)
+        }
+    }
+
+    /// (Re)paint the highlight of every match of the active search.
+    pub fn refresh_search_tags(&self) {
+        let (s, e) = self.buffer.bounds();
+        self.buffer.remove_tag_by_name("searchmatch", &s, &e);
+        let (pat, whole, active) = {
+            let f = self.find.borrow();
+            (f.pattern.clone(), f.whole, f.active)
+        };
+        if !active || pat.is_empty() {
+            return;
+        }
+        let t = self.vtext();
+        for (a, b) in find_all(&t, &pat, whole) {
+            self.buffer.apply_tag_by_name("searchmatch", &self.buffer.iter_at_offset(a as i32), &self.buffer.iter_at_offset(b as i32));
+        }
+    }
+
+    /// Called after every restyle (which wipes all tags).
+    pub fn apply_search(&self) {
+        if self.find.borrow().active {
+            self.refresh_search_tags();
+        }
+    }
+
+    pub fn find_clear(&self) {
+        let was = std::mem::replace(&mut self.find.borrow_mut().active, false);
+        if was {
+            self.refresh_search_tags();
+        }
+    }
+
+    pub fn find_open(&self, forward: bool) {
+        let origin = self.vpos();
+        {
+            let mut f = self.find.borrow_mut();
+            f.forward = forward;
+            f.origin = origin;
+        }
+        self.find_label.set_text(if forward { "/" } else { "?" });
+        self.find_count.set_text("");
+        self.find_entry.set_text("");
+        self.find_bar.set_visible(true);
+        self.find_entry.grab_focus();
+    }
+
+    fn update_find_count(&self, t: &[char]) {
+        let (pat, whole) = {
+            let f = self.find.borrow();
+            (f.pattern.clone(), f.whole)
+        };
+        let m = find_all(t, &pat, whole);
+        if m.is_empty() {
+            self.find_count.set_text("No matches");
+            return;
+        }
+        let cur = self.vpos();
+        let idx = m.iter().position(|(s, e)| cur >= *s && cur < *e).map_or_else(|| m.iter().filter(|(s, _)| *s <= cur).count(), |p| p + 1);
+        self.find_count.set_text(&format!("{}/{}", idx.max(1), m.len()));
+    }
+
+    /// Incremental search: jump to the first match while the pattern is typed.
+    pub fn find_changed(&self, text: &str) {
+        let (origin, forward) = {
+            let mut f = self.find.borrow_mut();
+            f.pattern = text.to_string();
+            f.whole = false;
+            f.active = !text.is_empty();
+            (f.origin, f.forward)
+        };
+        self.refresh_search_tags();
+        let t = self.vtext();
+        if text.is_empty() {
+            self.vset(clamp_normal(&t, origin));
+            self.find_count.set_text("");
+            return;
+        }
+        if let Some(p) = self.find_target(&t, origin, !forward, text, false) {
+            self.vset(clamp_normal(&t, p));
+        }
+        self.update_find_count(&t);
+    }
+
+    /// Enter: keep the cursor on the match and remember the search for n / N.
+    pub fn find_commit(&self) {
+        let text = self.find_entry.text().to_string();
+        let t = self.vtext();
+        if text.is_empty() {
+            // an empty search repeats the previous one
+            let (last, whole, fwd, origin) = {
+                let f = self.find.borrow();
+                (f.last.clone(), f.last_whole, f.forward, f.origin)
+            };
+            if last.is_empty() {
+                return self.find_cancel();
+            }
+            if let Some(p) = self.find_target(&t, origin, !fwd, &last, whole) {
+                self.vset(clamp_normal(&t, p));
+            }
+            let mut f = self.find.borrow_mut();
+            f.pattern = last;
+            f.whole = whole;
+            f.active = true;
+        } else {
+            let mut f = self.find.borrow_mut();
+            f.last = text;
+            f.last_whole = false;
+            f.last_forward = f.forward;
+        }
+        self.find_bar.set_visible(false);
+        self.refresh_search_tags();
+        self.view.grab_focus();
+    }
+
+    /// Escape: back to where the search started, no highlight.
+    pub fn find_cancel(&self) {
+        let origin = {
+            let mut f = self.find.borrow_mut();
+            f.active = false;
+            f.origin
+        };
+        self.find_bar.set_visible(false);
+        self.refresh_search_tags();
+        let t = self.vtext();
+        self.vset(clamp_normal(&t, origin));
+        self.view.grab_focus();
     }
 }

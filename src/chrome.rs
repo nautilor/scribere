@@ -165,7 +165,7 @@ impl Ui {
 // ---------- editor chrome: line numbers, distraction-free, history ----------
 
 /// Gutter that draws line numbers next to the text, following scroll and wrapping.
-pub fn build_gutter(view: &gtk::TextView) -> gtk::DrawingArea {
+pub fn build_gutter(view: &gtk::TextView, relative: Rc<std::cell::Cell<bool>>) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder().content_width(56).css_classes(["gutter"]).visible(false).build();
     let v = view.clone();
     area.set_draw_func(move |area, cr, w, _h| {
@@ -181,7 +181,12 @@ pub fn build_gutter(view: &gtk::TextView) -> gtk::DrawingArea {
             if y > vis.y() + vis.height() {
                 break;
             }
-            let n = (iter.line() + 1).to_string();
+            // relative mode: distance from the cursor line, the cursor line shows its real number
+            let n = if relative.get() && iter.line() != cursor {
+                (iter.line() - cursor).abs().to_string()
+            } else {
+                (iter.line() + 1).to_string()
+            };
             let alpha = if iter.line() == cursor { 1.0 } else { 0.55 };
             cr.set_source_rgba(rgba.red() as f64, rgba.green() as f64, rgba.blue() as f64, alpha);
             if let Ok(ext) = cr.text_extents(&n) {
@@ -198,6 +203,12 @@ pub fn build_gutter(view: &gtk::TextView) -> gtk::DrawingArea {
 }
 
 impl Ui {
+    pub fn set_relative_numbers(&self, on: bool) {
+        self.relative_numbers.set(on);
+        self.gutter.queue_draw();
+        store::save_settings(&[("relative_numbers", on.to_string())]);
+    }
+
     pub fn set_line_numbers(self: &Rc<Self>, on: bool) {
         self.line_numbers.set(on);
         self.gutter.set_visible(on);

@@ -62,6 +62,7 @@ impl Ui {
         cmd(crate::MDI_EYE, "view-reveal-symbolic", "View: Preview", &crate::keys::hint("mode-preview"), Rc::new(|ui| ui.set_mode(ViewMode::Preview)));
         cmd(crate::MDI_EYE_OFF, "view-conceal-symbolic", "Toggle hiding markup while editing", &crate::keys::hint("live-preview"), Rc::new(|ui| ui.preview_btn.set_active(!ui.preview_btn.is_active())));
         cmd(crate::MDI_LIST_NUMBERED, "view-list-ordered-symbolic", "Toggle line numbers", "", Rc::new(|ui| ui.set_line_numbers(!ui.line_numbers.get())));
+        cmd(crate::MDI_LIST_NUMBERED, "view-list-ordered-symbolic", "Toggle relative line numbers", "", Rc::new(|ui| ui.set_relative_numbers(!ui.relative_numbers.get())));
         cmd(crate::MDI_FULLSCREEN, "view-fullscreen-symbolic", "Toggle distraction free mode", &crate::keys::hint("focus-mode"), Rc::new(|ui| ui.set_focus_mode(!ui.focus_mode.get())));
         cmd(crate::MDI_ARROW_LEFT, "go-previous-symbolic", "Go back", &crate::keys::hint("nav-back"), Rc::new(|ui| ui.nav(-1)));
         cmd(crate::MDI_ARROW_RIGHT, "go-next-symbolic", "Go forward", &crate::keys::hint("nav-forward"), Rc::new(|ui| ui.nav(1)));

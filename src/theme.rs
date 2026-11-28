@@ -20,6 +20,7 @@ pub const TOKENS: &str = r#"
 @define-color m3_on_tertiary_container @window_fg_color;
 @define-color m3_outline mix(@window_fg_color, @window_bg_color, 0.55);
 @define-color m3_curline mix(@window_bg_color, @window_fg_color, 0.09);
+@define-color m3_search_bg mix(@window_bg_color, @accent_color, 0.5);
 @define-color m3_mark_bg mix(@window_bg_color, @warning_color, 0.4);
 @define-color m3_alert_note mix(@window_fg_color, @blue_3, 0.6);
 @define-color m3_alert_tip mix(@window_fg_color, @green_3, 0.6);
@@ -513,4 +514,22 @@ paned.wide > separator {
 }
 paned > separator:hover,
 paned > separator:active { background: alpha(@m3_primary, 0.55); }
+
+/* ---------- vim search bar ---------- */
+.find-bar { padding: 8px 16px; background: @m3_container_high; }
+.find-prefix { font-weight: 800; font-size: 15px; color: @m3_accent_text; }
+.find-count { font-size: 12px; font-weight: 600; color: @m3_on_surface_variant; }
+entry.find-entry {
+  background: @m3_container_highest;
+  color: @m3_on_surface;
+  border-radius: 16px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
+  box-shadow: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  font-size: 13px;
+}
+entry.find-entry:focus-within { outline-color: @m3_primary; }
 "#;
