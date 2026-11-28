@@ -67,8 +67,11 @@ pub fn toggle_prefix(buf: &gtk::TextBuffer, prefix: &str) {
         } else {
             format!("{prefix}{}", strip_block(&text))
         };
+        // iterators are invalid after any buffer change: re-create one for the insert
+        let off = s.offset();
         buf.delete(&mut s, &mut e);
-        buf.insert(&mut s, &new);
+        let mut at = buf.iter_at_offset(off);
+        buf.insert(&mut at, &new);
     }
     buf.end_user_action();
 }

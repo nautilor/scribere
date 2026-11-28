@@ -178,7 +178,11 @@ fn arm_confirm(btn: &gtk::Button, label: &gtk::Label, on_confirm: impl Fn() + 's
 struct Overlay {
     check: gtk::CheckButton,
     mark: Rc<RefCell<Option<gtk::TextMark>>>,
+    /// last position given to the widget (window coordinates; i32::MIN = hidden)
     last: Cell<(i32, i32)>,
+    /// (text x, line x) the hanging indent was computed for, and the tag carrying it
+    indent: Cell<(i32, i32)>,
+    indent_tag: RefCell<Option<String>>,
 }
 
 struct Ui {
@@ -232,7 +236,8 @@ struct Ui {
     fwd_btn: gtk::Button,
     mode: Cell<ViewMode>,
     mode_btns: Vec<gtk::ToggleButton>,
-    editor_scroll: gtk::ScrolledWindow,
+    /// wraps the editor so checkboxes can float above it (TextView's own overlay API is avoided)
+    editor_scroll: gtk::Overlay,
     preview_scroll: gtk::ScrolledWindow,
     preview_view: gtk::TextView,
     preview_links: RefCell<Vec<preview::PreviewLink>>,
@@ -248,6 +253,8 @@ struct Ui {
     overlays: RefCell<Vec<Overlay>>,
     syncing: Rc<Cell<bool>>,
     ticking: Cell<bool>,
+    settle_left: Cell<u32>,
+    settle_quiet: Cell<u32>,
     last_cursor: Cell<(i32, i32)>,
     css: gtk::CssProvider,
     top_disarm: RefCell<Option<Rc<dyn Fn()>>>,
@@ -255,6 +262,8 @@ struct Ui {
     current: RefCell<Option<String>>,
     dirty: Cell<bool>,
     loading: Cell<bool>,
+    /// set while a multi-step buffer edit is in progress: no restyle until it is finished
+    suppress: Cell<bool>,
     save_timer: RefCell<Option<glib::SourceId>>,
 }
 
@@ -575,17 +584,18 @@ impl Ui {
                         o.check.set_active(tb.checked);
                         o.check.set_visible(true);
                         o.last.set((-1, -1));
+                        o.indent.set((-1, -1)); // restyle wiped the indent tags
+                        *o.indent_tag.borrow_mut() = None;
                     }
                     None => o.check.set_visible(false),
                 }
             }
         }
         self.syncing.set(false);
-        self.place_overlays();
         self.settle();
     }
 
-    fn new_overlay(&self) -> Overlay {
+    fn new_overlay(self: &Rc<Self>) -> Overlay {
         let check = gtk::CheckButton::builder()
             .css_classes(["m3-check"])
             .focusable(false)
@@ -596,7 +606,7 @@ impl Ui {
         check.set_focus_on_click(false);
         let mark: Rc<RefCell<Option<gtk::TextMark>>> = Rc::default();
         {
-            let (buf, mark, syncing) = (self.buffer.clone(), mark.clone(), self.syncing.clone());
+            let (ui, mark, syncing) = (self.clone(), mark.clone(), self.syncing.clone());
             check.connect_toggled(move |c| {
                 if syncing.get() {
                     return;
@@ -608,24 +618,20 @@ impl Ui {
                     return;
                 }
                 // the mark sits on "[": flip the character after it between " " and "x"
-                let mut a = buf.iter_at_mark(&mark);
-                a.forward_char();
-                let mut b = a;
-                if !b.forward_char() {
-                    return;
-                }
-                buf.begin_user_action();
-                buf.delete(&mut a, &mut b);
-                buf.insert(&mut a, if checked { "x" } else { " " });
-                buf.end_user_action();
+                let off = ui.buffer.iter_at_mark(&mark).offset();
+                ui.replace_range(off + 1, off + 2, if checked { "x" } else { " " });
             });
         }
-        self.view.add_overlay(&check, 0, 0);
-        Overlay { check, mark, last: Cell::new((-1, -1)) }
+        self.editor_scroll.add_overlay(&check);
+        self.editor_scroll.set_clip_overlay(&check, true);
+        Overlay { check, mark, last: Cell::new((-1, -1)), indent: Cell::new((-1, -1)), indent_tag: RefCell::new(None) }
     }
 
-    /// Centre each checkbox over the space reserved for its `[ ]`.
-    fn place_overlays(&self) {
+    /// Put each checkbox over the space reserved for its `[ ]` and give the task line a hanging
+    /// indent, so wrapped text lines up under the first line's text instead of under the box.
+    fn place_overlays(&self) -> bool {
+        let mut moved = false;
+        let view_h = self.view.height();
         for o in self.overlays.borrow().iter() {
             let Some(mark) = o.mark.borrow().clone() else { continue };
             if mark.is_deleted() || !o.check.is_visible() {
@@ -633,41 +639,112 @@ impl Ui {
             }
             let it = self.buffer.iter_at_mark(&mark);
             let r = self.view.iter_location(&it);
+            let mut ls = it;
+            ls.set_line_offset(0);
+            let line_x = self.view.iter_location(&ls).x();
+            let mut text = it;
+            text.forward_chars(4); // "[ ] "
+            let rt = self.view.iter_location(&text);
+            if rt.y() == r.y() && o.indent.get() != (rt.x(), line_x) {
+                self.set_task_indent(o, &ls, rt.x(), line_x);
+                moved = true;
+            }
             let mut e = it;
             e.forward_chars(3);
             let r2 = self.view.iter_location(&e);
-            let (_, w, _, _) = o.check.measure(gtk::Orientation::Horizontal, -1);
-            let (_, h, _, _) = o.check.measure(gtk::Orientation::Vertical, -1);
+            // measure() includes the margins that are used for positioning: take them back out
+            let (_, mw, _, _) = o.check.measure(gtk::Orientation::Horizontal, -1);
+            let (_, mh, _, _) = o.check.measure(gtk::Orientation::Vertical, -1);
+            let w = mw - o.check.margin_start() - o.check.margin_end();
+            let h = mh - o.check.margin_top() - o.check.margin_bottom();
             let span = if r2.y() == r.y() { r2.x() - r.x() } else { w };
-            let pos = (r.x() + (span - w) / 2, r.y() + (r.height() - h) / 2);
+            let (wx, wy) = self.view.buffer_to_window_coords(gtk::TextWindowType::Widget, r.x() + (span - w) / 2, r.y() + (r.height() - h) / 2);
+            let inside = wx >= 0 && wy >= 0 && wy + h <= view_h;
+            let pos = if inside { (wx, wy) } else { (i32::MIN, i32::MIN) };
             if o.last.get() != pos {
+                moved = true;
                 o.last.set(pos);
-                self.view.move_overlay(&o.check, pos.0, pos.1);
+                if inside {
+                    o.check.set_margin_start(wx);
+                    o.check.set_margin_top(wy);
+                }
+                o.check.set_opacity(if inside { 1.0 } else { 0.0 });
+                o.check.set_can_target(inside);
             }
+        }
+        moved
+    }
+
+    /// Hanging indent for one task line: the first line starts at `line_x`, wrapped ones at `text_x`.
+    fn set_task_indent(&self, o: &Overlay, line_start: &gtk::TextIter, text_x: i32, line_x: i32) {
+        let name = format!("ti-{text_x}-{line_x}");
+        let table = self.buffer.tag_table();
+        if table.lookup(&name).is_none() {
+            let tag = gtk::TextTag::new(Some(&name));
+            // GTK: the first line starts at `left-margin`, wrapped lines at `left-margin - indent`
+            tag.set_property("left-margin", line_x);
+            tag.set_property("indent", line_x - text_x);
+            table.add(&tag);
+        }
+        let mut end = *line_start;
+        if !end.ends_line() {
+            end.forward_to_line_end();
+        }
+        if let Some(old) = o.indent_tag.borrow_mut().take() {
+            self.buffer.remove_tag_by_name(&old, line_start, &end);
+        }
+        self.buffer.apply_tag_by_name(&name, line_start, &end);
+        *o.indent_tag.borrow_mut() = Some(name);
+        o.indent.set((text_x, line_x));
+    }
+
+    /// Reposition the checkboxes shortly after the layout changed, repeating until two passes in a
+    /// row move nothing (the text view validates its layout lazily, so positions settle over a few
+    /// frames). Never call `place_overlays` directly from a signal that GTK emits during its own
+    /// layout pass (adjustment changes, size allocation): asking the text view for positions or
+    /// touching tags there re-enters layout validation and corrupts memory. A main-loop timeout
+    /// runs outside of it.
+    fn settle(self: &Rc<Self>) {
+        self.settle_left.set(40);
+        self.settle_quiet.set(0);
+        if !self.ticking.replace(true) {
+            self.settle_step();
         }
     }
 
-    /// Text layout settles a few frames after tags change; keep placing until it has.
-    fn settle(self: &Rc<Self>) {
-        if self.ticking.replace(true) {
-            return;
-        }
+    fn settle_step(self: &Rc<Self>) {
         let ui = self.clone();
-        let frames = Cell::new(0);
-        self.view.add_tick_callback(move |_, _| {
-            ui.place_overlays();
-            frames.set(frames.get() + 1);
-            if frames.get() >= 10 {
+        glib::timeout_add_local_once(Duration::from_millis(25), move || {
+            let moved = ui.place_overlays();
+            ui.settle_quiet.set(if moved { 0 } else { ui.settle_quiet.get() + 1 });
+            let left = ui.settle_left.get().saturating_sub(1);
+            ui.settle_left.set(left);
+            if left == 0 || ui.settle_quiet.get() >= 3 {
                 ui.ticking.set(false);
-                glib::ControlFlow::Break
             } else {
-                glib::ControlFlow::Continue
+                ui.settle_step();
             }
         });
     }
 
+    /// Replace `[start, end)` as one atomic edit. GTK invalidates text iterators on *any*
+    /// buffer change (tag changes included), so nothing may restyle between the delete and the
+    /// insert; the restyle/save bookkeeping runs once afterwards, outside the caller's event handler.
+    pub fn replace_range(self: &Rc<Self>, start: i32, end: i32, text: &str) {
+        self.suppress.set(true);
+        self.buffer.begin_user_action();
+        let (mut a, mut b) = (self.buffer.iter_at_offset(start), self.buffer.iter_at_offset(end));
+        self.buffer.delete(&mut a, &mut b);
+        let mut at = self.buffer.iter_at_offset(start);
+        self.buffer.insert(&mut at, text);
+        self.buffer.end_user_action();
+        self.suppress.set(false);
+        let ui = self.clone();
+        glib::idle_add_local_once(move || ui.on_changed());
+    }
+
     fn on_changed(self: &Rc<Self>) {
-        if self.loading.get() {
+        if self.loading.get() || self.suppress.get() {
             return;
         }
         self.restyle();
@@ -831,7 +908,8 @@ fn build_ui(app: &adw::Application) {
         .css_classes(["preview-pane"])
         .build();
     let body = gtk::Box::builder().homogeneous(true).vexpand(true).build();
-    body.append(&scroller);
+    let editor_overlay = gtk::Overlay::builder().child(&scroller).hexpand(true).vexpand(true).build();
+    body.append(&editor_overlay);
     body.append(&preview_scroll);
 
     let empty = adw::StatusPage::builder()
@@ -1192,7 +1270,7 @@ fn build_ui(app: &adw::Application) {
         fwd_btn: fwd_btn.clone(),
         mode: Cell::new(ViewMode::Edit),
         mode_btns: mode_btns.clone(),
-        editor_scroll: scroller.clone(),
+        editor_scroll: editor_overlay.clone(),
         preview_scroll: preview_scroll.clone(),
         preview_view: preview_view.clone(),
         preview_links: RefCell::new(Vec::new()),
@@ -1208,6 +1286,8 @@ fn build_ui(app: &adw::Application) {
         overlays: RefCell::new(Vec::new()),
         syncing: Rc::new(Cell::new(false)),
         ticking: Cell::new(false),
+        settle_left: Cell::new(0),
+        settle_quiet: Cell::new(0),
         last_cursor: Cell::new((0, 0)),
         css,
         top_disarm: RefCell::new(None),
@@ -1215,6 +1295,7 @@ fn build_ui(app: &adw::Application) {
         current: RefCell::new(None),
         dirty: Cell::new(false),
         loading: Cell::new(false),
+        suppress: Cell::new(false),
         save_timer: RefCell::new(None),
     });
 
@@ -1371,11 +1452,11 @@ fn build_ui(app: &adw::Application) {
     {
         let ui = ui.clone();
         buffer.connect_notify_local(Some("cursor-position"), move |_, _| {
-            if !ui.loading.get() {
+            if !ui.loading.get() && !ui.suppress.get() {
                 ui.update_completion();
                 ui.schedule_sel_toolbar();
             }
-            if !ui.loading.get() && ui.cursor_lines() != ui.last_cursor.get() {
+            if !ui.loading.get() && !ui.suppress.get() && ui.cursor_lines() != ui.last_cursor.get() {
                 ui.restyle();
             }
         });
@@ -1383,10 +1464,12 @@ fn build_ui(app: &adw::Application) {
     {
         // content height changes when the text reflows (window resize, edits)
         let ui = ui.clone();
-        scroller.vadjustment().connect_changed(move |_| {
-            ui.place_overlays();
-            ui.settle();
-        });
+        scroller.vadjustment().connect_changed(move |_| ui.settle());
+    }
+    {
+        // the checkboxes live outside the text view now: follow it while scrolling
+        let ui = ui.clone();
+        scroller.vadjustment().connect_value_changed(move |_| ui.settle());
     }
 
     // Enter continues markdown lists

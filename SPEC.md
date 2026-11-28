@@ -441,9 +441,10 @@ Key flows:
 - **Don't rebuild a list from inside its own selection/click handler** — defer with an idle callback.
 - **GTK `invisible` text tag crashed** the layout code ("byte index off the end of the line") in combination
   with other tags. Collapsing markup by shrinking it (scale 0.05) + painting it in the page colour is robust.
-- **Overlay widgets in `GtkTextView` can't be removed reliably** (`gtk_text_view_remove` warns). Use a *pool*:
-  create once, `set_visible(false)` the unused ones, re-point the rest. Positions come from
-  `iter_location(mark)`; re-place for ~10 frames after each restyle and when content height changes.
+- **Don't use `GtkTextView`'s own overlay-child API for checkboxes** (`gtk_text_view_remove` warns and the children
+  misbehave). Put them in a normal `GtkOverlay` wrapped around the scrolled editor, positioned with margins from
+  `buffer_to_window_coords(iter_location(mark))`, in a *pool* (create once, hide the unused, re-point the rest). Hide a
+  box instead of using negative margins when it is scrolled out.
 - **Foreground alpha 0 is ignored** by text tags — paint hidden text in the background colour instead.
 - **Read widget state before mutating the buffer** in a checkbox handler: the edit triggers a restyle that
   remaps the widget to another task.
@@ -632,3 +633,19 @@ returns to where it started; an empty Enter repeats the previous search. All mat
 until Escape is pressed in normal mode. `n` / `N` repeat in the same / opposite direction (with counts, wrapping around);
 `*` / `#` search the word under the cursor as a whole word. Matching is literal text, case-insensitive unless the
 pattern contains an uppercase letter (smartcase). `n`/`N` work as motions, so `dn` deletes up to the next match.
+
+### 15.6 Crash and alignment lessons (checkboxes)
+- **Never ask the text view for layout positions, or touch tags, from a signal GTK emits during its own layout pass**
+  (scroll-adjustment `changed` / `value-changed`, size allocation). It aborts with
+  `gtk_text_view_validate_onscreen: assertion failed` or corrupts memory (segfault after a few checkbox clicks).
+  Schedule the work with a short main-loop timeout and repeat until two passes in a row move nothing
+  (`settle`/`settle_step`); the layout is validated lazily so positions settle over several frames.
+- **Text iterators are invalid after any buffer change, tag changes included.** After a `delete`, re-create the iterator
+  from an offset before the `insert`. Multi-step edits go through `replace_range`: `suppress` blocks restyles in between,
+  and the restyle/save bookkeeping runs once, from an idle callback.
+- **`GtkWidget::measure` includes the widget's margins**; if positions are applied as margins, subtract them when measuring
+  or the box drifts further every pass.
+- **Hanging indent for task lines**: a tag with `left-margin = line_x` and `indent = line_x - text_x` (first line at
+  `left-margin`, wrapped lines at `left-margin - indent`), both measured from the layout, applied per task line.
+- `MALLOC_CHECK_` / `free(): invalid pointer` lines at exit can come from other processes in a `dbus-run-session`; use
+  `gdb -batch -ex run -ex bt` and the real exit status instead.

@@ -79,7 +79,7 @@ impl Ui {
 
     /// Look at the text before the cursor and open/update/close the popup.
     pub fn update_completion(self: &Rc<Self>) {
-        if self.accepting.get() || self.loading.get() || self.mode.get() == crate::chrome::ViewMode::Preview {
+        if self.accepting.get() || self.loading.get() || self.suppress.get() || self.mode.get() == crate::chrome::ViewMode::Preview {
             return;
         }
         let buf = &self.buffer;
@@ -219,12 +219,20 @@ impl Ui {
                 e = tail;
             }
         }
+        // one atomic edit (see replace_range): fresh iterators, a single restyle afterwards
+        let (so, eo) = (s.offset(), e.offset());
+        self.suppress.set(true);
         buf.begin_user_action();
         buf.delete(&mut s, &mut e);
-        buf.insert(&mut s, &it.text);
-        let end = s.offset();
+        let mut at = buf.iter_at_offset(so);
+        buf.insert(&mut at, &it.text);
+        let end = so + it.text.chars().count() as i32;
+        let _ = eo;
         buf.place_cursor(&buf.iter_at_offset(end - it.back));
         buf.end_user_action();
+        self.suppress.set(false);
+        let ui = self.clone();
+        glib::idle_add_local_once(move || ui.on_changed());
         self.comp_hide();
         self.accepting.set(false);
         self.view.grab_focus();

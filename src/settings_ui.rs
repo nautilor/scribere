@@ -702,11 +702,7 @@ impl Ui {
                 let mut it = s.splitn(3, ':');
                 let (Some(a), Some(b), Some(rep)) = (it.next(), it.next(), it.next()) else { return };
                 let (Ok(a), Ok(b)) = (a.parse::<i32>(), b.parse::<i32>()) else { return };
-                let (mut x, mut y) = (ui.buffer.iter_at_offset(a), ui.buffer.iter_at_offset(b));
-                ui.buffer.begin_user_action();
-                ui.buffer.delete(&mut x, &mut y);
-                ui.buffer.insert(&mut x, rep);
-                ui.buffer.end_user_action();
+                ui.replace_range(a, b, rep);
             });
         }
         let add = gio::SimpleAction::new("add", Some(glib::VariantTy::STRING));

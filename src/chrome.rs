@@ -77,19 +77,10 @@ impl Ui {
         let text = self.buffer.text(&s, &e, false).to_string();
         let adj = self.preview_scroll.vadjustment();
         let keep = adj.value();
-        let buf = self.buffer.clone();
+        let ui = self.clone();
         let toggle: Rc<dyn Fn(i32, bool)> = Rc::new(move |off, checked| {
             // `off` is the char offset of "[": flip the character after it
-            let mut a = buf.iter_at_offset(off);
-            a.forward_char();
-            let mut b = a;
-            if !b.forward_char() {
-                return;
-            }
-            buf.begin_user_action();
-            buf.delete(&mut a, &mut b);
-            buf.insert(&mut a, if checked { "x" } else { " " });
-            buf.end_user_action();
+            ui.replace_range(off + 1, off + 2, if checked { "x" } else { " " });
         });
         *self.preview_links.borrow_mut() = preview::render(&self.preview_view, &text, toggle);
         preview::apply_theme(&self.preview_view);
