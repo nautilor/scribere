@@ -202,7 +202,7 @@ struct Ui {
     backlinks: gtk::Box,
     gutter: gtk::DrawingArea,
     line_numbers: Cell<bool>,
-    sidebar: gtk::Box,
+    sidebar: gtk::Paned,
     app: adw::Application,
     theme_css: gtk::CssProvider,
     user_themes: RefCell<Vec<themes::Theme>>,
@@ -992,7 +992,7 @@ fn build_ui(app: &adw::Application) {
         .vexpand(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .build();
-    let nav = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(228).css_classes(["nav-pane"]).build();
+    let nav = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(170).css_classes(["nav-pane"]).build();
     nav.append(&nav_handle);
     nav.append(&all_bar);
     nav.append(&section);
@@ -1035,19 +1035,62 @@ fn build_ui(app: &adw::Application) {
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).css_classes(["notes-list"]).build();
     list.set_margin_bottom(12);
     let list_scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
-    let list_card = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(332).css_classes(["list-card"]).build();
+    let list_card = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(250).css_classes(["list-card"]).build();
     list_card.set_overflow(gtk::Overflow::Hidden);
     list_card.append(&list_handle);
     list_card.append(&search);
     list_card.append(&list_scroll);
 
-    let sidebar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    sidebar.append(&nav);
-    sidebar.append(&list_card);
-
-    let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    root.append(&sidebar);
-    root.append(&card);
+    // three resizable columns: [ nav | list ] | editor
+    let st_panes = store::load_settings();
+    let pane_pos = |key: &str, default: i32| st_panes.get(key).and_then(|v| v.parse::<i32>().ok()).filter(|v| *v > 100).unwrap_or(default);
+    card.set_width_request(380);
+    let sidebar = gtk::Paned::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .start_child(&nav)
+        .end_child(&list_card)
+        .resize_start_child(false)
+        .resize_end_child(true)
+        .shrink_start_child(false)
+        .shrink_end_child(false)
+        .wide_handle(true)
+        .position(pane_pos("pane.nav", 228))
+        .build();
+    let root = gtk::Paned::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .start_child(&sidebar)
+        .end_child(&card)
+        .resize_start_child(false)
+        .resize_end_child(true)
+        .shrink_start_child(false)
+        .shrink_end_child(false)
+        .wide_handle(true)
+        .position(pane_pos("pane.sidebar", 560))
+        .build();
+    {
+        // remember the widths (debounced: dragging fires many notifications)
+        let timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+        let save = {
+            let (sidebar, root, timer) = (sidebar.clone(), root.clone(), timer.clone());
+            Rc::new(move || {
+                if let Some(s) = timer.borrow_mut().take() {
+                    s.remove();
+                }
+                let (sidebar, root, timer2) = (sidebar.clone(), root.clone(), timer.clone());
+                let id = glib::timeout_add_local_once(Duration::from_millis(400), move || {
+                    timer2.borrow_mut().take();
+                    store::save_settings(&[
+                        ("pane.nav", sidebar.position().to_string()),
+                        ("pane.sidebar", root.position().to_string()),
+                    ]);
+                });
+                *timer.borrow_mut() = Some(id);
+            })
+        };
+        let s1 = save.clone();
+        sidebar.connect_position_notify(move |_| s1());
+        root.connect_position_notify(move |_| save());
+    }
 
     let window = adw::ApplicationWindow::builder()
         .application(app)

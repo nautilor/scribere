@@ -608,3 +608,8 @@ Normal / insert / visual / visual-line with a mode badge in the metadata row and
 Motions `h j k l w W b B e E 0 ^ $ gg G { } f t F T` with counts; operators `d c y` (doubled `dd cc yy`, `cw` = `ce`,
 `iw`/`aw`); `x X s D C S Y p P u Ctrl+r J r ~ o O i a I A v V`. Not supported: macros, named registers, `/` search,
 ex commands, `.` repeat. Tested with 35 key-sequence cases.
+
+### 15.3 Resizable columns
+The three columns are two nested `GtkPaned`s: `[ workspace list | note list ] | editor` with a 4 px handle that
+tints with the accent on hover. Minimum widths: 170 / 250 / 380 px; the editor takes any extra window width.
+Positions are saved (debounced) as `pane.nav` and `pane.sidebar` in `settings.tsv` (defaults 228 and 560).

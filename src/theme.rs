@@ -451,7 +451,7 @@ progressbar.task-bar progress { min-height: 6px; border-radius: 3px; background:
 list.notes-list > row { padding: 10px 14px; }
 
 /* ---------- flatter, Inkdrop-like panes ---------- */
-.list-card { margin: 0; border-radius: 0; border-right: 1px solid alpha(@m3_on_surface, 0.07); }
+.list-card { margin: 0; border-radius: 0; }
 .editor-card { margin: 0; border-radius: 0; }
 list.notes-list > row,
 list.notes-list > row:hover,
@@ -500,4 +500,17 @@ button.ws-row {
 button.ws-row .glyph { font-size: 15px; }
 
 .vim-mode { font-size: 11px; font-weight: 800; padding: 2px 10px; border-radius: 10px; background: @m3_primary; color: @m3_on_primary; }
+
+/* ---------- resizable pane handles ---------- */
+paned > separator,
+paned.wide > separator {
+  min-width: 4px;
+  min-height: 4px;
+  background: alpha(@m3_on_surface, 0.08);
+  border: none;
+  box-shadow: none;
+  transition: background-color 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+paned > separator:hover,
+paned > separator:active { background: alpha(@m3_primary, 0.55); }
 "#;
