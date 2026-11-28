@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=Notes
+Name=Scribere
 GenericName=Note Taking
 Comment=Markdown notes with a Material 3 Expressive look
-Exec=expressive-notes
-Icon=dev.expressive.Notes
+Exec=scribere
+Icon=dev.scribere.Scribere
 Terminal=false
 Categories=Utility;TextEditor;GTK;
 Keywords=notes;markdown;memo;todo;checklist;
 StartupNotify=true
-StartupWMClass=dev.expressive.Notes
+StartupWMClass=dev.scribere.Scribere

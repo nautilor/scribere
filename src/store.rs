@@ -1,4 +1,4 @@
-//! Notes are plain `.md` files in `$XDG_DATA_HOME/expressive-notes`.
+//! Notes are plain `.md` files in `$XDG_DATA_HOME/scribere`.
 
 use gtk::{gio::prelude::FileExt, glib};
 use std::{
@@ -18,7 +18,13 @@ pub struct Note {
 }
 
 pub fn dir() -> PathBuf {
-    let d = glib::user_data_dir().join("expressive-notes");
+    let base = glib::user_data_dir();
+    let d = base.join("scribere");
+    // the app used to be called "Expressive Notes": carry the notes over
+    let old = base.join("expressive-notes");
+    if !d.exists() && old.exists() {
+        let _ = fs::rename(&old, &d);
+    }
     let _ = fs::create_dir_all(&d);
     d
 }
@@ -150,7 +156,7 @@ pub fn remove(id: &str) {
     }
 }
 
-const WELCOME: &str = "# Welcome to Notes
+const WELCOME: &str = "# Welcome to Scribere
 
 Write in **Markdown** and watch it style itself as you type.
 

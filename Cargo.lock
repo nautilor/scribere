@@ -108,17 +108,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
-name = "expressive-notes"
-version = "0.1.0"
-dependencies = [
- "gtk4",
- "libadwaita",
- "pulldown-cmark",
- "spellbook",
- "syntect",
-]
-
-[[package]]
 name = "fancy-regex"
 version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -669,6 +658,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "scribere"
+version = "0.1.0"
+dependencies = [
+ "gtk4",
+ "libadwaita",
+ "pulldown-cmark",
+ "spellbook",
+ "syntect",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 {
-  description = "Expressive Notes - Material 3 Expressive GTK4 markdown notes";
+  description = "Scribere - markdown notes for GTK4 with a Material 3 Expressive look";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -14,7 +14,7 @@
     {
       packages = forAll (pkgs: {
         default = pkgs.rustPlatform.buildRustPackage {
-          pname = "expressive-notes";
+          pname = "scribere";
           version = "0.1.0";
           src = pkgs.lib.fileset.toSource {
             root = ./.;
@@ -29,20 +29,20 @@
           '';
 
           postInstall = ''
-            install -Dm644 data/dev.expressive.Notes.desktop \
-              $out/share/applications/dev.expressive.Notes.desktop
-            install -Dm644 data/icons/hicolor/scalable/apps/dev.expressive.Notes.svg \
-              $out/share/icons/hicolor/scalable/apps/dev.expressive.Notes.svg
+            install -Dm644 data/dev.scribere.Scribere.desktop \
+              $out/share/applications/dev.scribere.Scribere.desktop
+            install -Dm644 data/icons/hicolor/scalable/apps/dev.scribere.Scribere.svg \
+              $out/share/icons/hicolor/scalable/apps/dev.scribere.Scribere.svg
           '';
 
           doInstallCheck = true;
           installCheckPhase = ''
-            desktop-file-validate $out/share/applications/dev.expressive.Notes.desktop
+            desktop-file-validate $out/share/applications/dev.scribere.Scribere.desktop
           '';
 
           meta = {
             description = "Markdown notes with a Material 3 Expressive look";
-            mainProgram = "expressive-notes";
+            mainProgram = "scribere";
             platforms = pkgs.lib.platforms.linux;
           };
         };
@@ -51,13 +51,13 @@
       apps = forAll (pkgs: {
         default = {
           type = "app";
-          program = "${self.packages.${pkgs.system}.default}/bin/expressive-notes";
+          program = "${self.packages.${pkgs.system}.default}/bin/scribere";
         };
       });
 
-      # pkgs.expressive-notes, for `environment.systemPackages` / home-manager
+      # pkgs.scribere, for `environment.systemPackages` / home-manager
       overlays.default = final: _prev: {
-        expressive-notes = self.packages.${final.system}.default;
+        scribere = self.packages.${final.system}.default;
       };
 
       devShells = forAll (pkgs: {
@@ -83,7 +83,7 @@
           RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
           shellHook = ''
             export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk4}/share/gsettings-schemas/${pkgs.gtk4.name}:${pkgs.adwaita-icon-theme}/share:${pkgs.hicolor-icon-theme}/share:${dictShare pkgs}:''${XDG_DATA_DIRS:-}"
-            echo "Expressive Notes dev shell - run: cargo run"
+            echo "Scribere dev shell - run: cargo run"
           '';
         };
       });

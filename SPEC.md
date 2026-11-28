@@ -1,4 +1,4 @@
-# Expressive Notes — product & implementation spec
+# Scribere — product & implementation spec
 
 A markdown note-taking app with a Material 3 Expressive look. The current build is a GTK4 / libadwaita
 desktop app in Rust. This document describes **what it does and how**, independent of the toolkit, so it can
@@ -27,7 +27,7 @@ byte offsets), `syntect` 5 (parsing only, `regex-fancy`, default syntaxes). Nix 
 
 ## 2. Storage
 
-Data directory: `$XDG_DATA_HOME/expressive-notes/` (default `~/.local/share/expressive-notes/`).
+Data directory: `$XDG_DATA_HOME/scribere/` (default `~/.local/share/scribere/`; an old `expressive-notes/` folder is renamed on first start).
 
 | File | Content |
 | --- | --- |
@@ -49,7 +49,7 @@ Rules:
 Welcome note text (shown once, doubles as a feature demo):
 
 ````md
-# Welcome to Notes
+# Welcome to Scribere
 
 Write in **Markdown** and watch it style itself as you type.
 
@@ -348,7 +348,7 @@ re-read the colours used by text styles. Invalid CSS must log, not crash.
 ### 8.3 App icon
 
 Teal squircle (`#00695C`, tonal blobs `#00897B` / `#005046`), white page with a title bar, a checked task and
-an open task (`data/icons/hicolor/scalable/apps/dev.expressive.Notes.svg`).
+an open task (`data/icons/hicolor/scalable/apps/dev.scribere.Scribere.svg`).
 
 ---
 
@@ -458,10 +458,10 @@ Key flows:
 ## 12. Packaging (Nix)
 
 - `nix develop` → shell with Rust toolchain, GTK4, libadwaita, schemas, icon themes; `cargo run`.
-- `nix build` / `nix run` → `bin/expressive-notes`, `share/applications/dev.expressive.Notes.desktop`,
-  `share/icons/hicolor/scalable/apps/dev.expressive.Notes.svg`; the build runs `desktop-file-validate`.
-- `overlays.default` exposes `pkgs.expressive-notes` for `environment.systemPackages` / home-manager.
-- App ID `dev.expressive.Notes` (matches the desktop file and `StartupWMClass`).
+- `nix build` / `nix run` → `bin/scribere`, `share/applications/dev.scribere.Scribere.desktop`,
+  `share/icons/hicolor/scalable/apps/dev.scribere.Scribere.svg`; the build runs `desktop-file-validate`.
+- `overlays.default` exposes `pkgs.scribere` for `environment.systemPackages` / home-manager.
+- App ID `dev.scribere.Scribere` (matches the desktop file and `StartupWMClass`).
 - Flakes only see **git-tracked** files: `git add -N` new files.
 
 ---
@@ -613,3 +613,10 @@ ex commands, `.` repeat. Tested with 35 key-sequence cases.
 The three columns are two nested `GtkPaned`s: `[ workspace list | note list ] | editor` with a 4 px handle that
 tints with the accent on hover. Minimum widths: 170 / 250 / 380 px; the editor takes any extra window width.
 Positions are saved (debounced) as `pane.nav` and `pane.sidebar` in `settings.tsv` (defaults 228 and 560).
+
+---
+
+## 16. Name
+
+The app is called **Scribere** (Latin, "to write"). App id `dev.scribere.Scribere`, binary `scribere`, data in
+`~/.local/share/scribere/`.

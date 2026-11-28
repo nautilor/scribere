@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <title>Notes</title>
+  <title>Scribere</title>
   <!-- paper with a folded corner, in the flat Material / Google product style -->
   <path d="M38 10h38l30 30v72a10 10 0 0 1-10 10H38a10 10 0 0 1-10-10V20a10 10 0 0 1 10-10z" fill="#4285F4"/>
   <!-- shaded lower part gives the page a little depth -->

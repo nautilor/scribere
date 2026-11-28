@@ -1,8 +1,8 @@
 [package]
-name = "expressive-notes"
+name = "scribere"
 version = "0.1.0"
 edition = "2021"
-description = "Material 3 Expressive markdown notes for GTK4"
+description = "Scribere - markdown notes for GTK4"
 
 [dependencies]
 gtk = { package = "gtk4", version = "0.10", features = ["v4_12"] }

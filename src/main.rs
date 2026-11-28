@@ -27,7 +27,7 @@ use std::{
 use chrome::ViewMode;
 use store::Note;
 
-const APP_ID: &str = "dev.expressive.Notes";
+const APP_ID: &str = "dev.scribere.Scribere";
 
 fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).build();
@@ -352,7 +352,7 @@ impl Ui {
         }
         self.count.set_text(&format!("{count} note{}", if count == 1 { "" } else { "s" }));
         let name = match self.selected_ws.borrow().as_ref() {
-            Some(id) => self.workspaces.borrow().iter().find(|w| &w.id == id).map(|w| w.name.clone()).unwrap_or_else(|| "Notes".into()),
+            Some(id) => self.workspaces.borrow().iter().find(|w| &w.id == id).map(|w| w.name.clone()).unwrap_or_else(|| "Scribere".into()),
             None => "All notes".into(),
         };
         self.list_title.set_text(&name);
@@ -948,7 +948,7 @@ fn build_ui(app: &adw::Application) {
 
     // --- navigation pane: workspaces (like Inkdrop's notebooks) ---
     let controls = gtk::WindowControls::new(gtk::PackType::Start);
-    let nav_title = gtk::Label::builder().label("Notes").xalign(0.0).css_classes(["sidebar-title"]).build();
+    let nav_title = gtk::Label::builder().label("Scribere").xalign(0.0).css_classes(["sidebar-title"]).build();
     let nav_head = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(4)
@@ -1094,7 +1094,7 @@ fn build_ui(app: &adw::Application) {
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title("Notes")
+        .title("Scribere")
         .default_width(1320)
         .default_height(780)
         .content(&root)
