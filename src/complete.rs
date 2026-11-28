@@ -247,7 +247,7 @@ impl Ui {
     /// Show the formatting toolbar above a text selection (debounced by the caller).
     pub fn update_sel_toolbar(&self) {
         match self.buffer.selection_bounds() {
-            Some((s, _)) if self.mode.get() != crate::chrome::ViewMode::Preview && !self.comp_visible() => {
+            Some((s, _)) if self.mode.get() != crate::chrome::ViewMode::Preview && !self.comp_visible() && !self.vim_on.get() => {
                 self.position_popover(&self.sel_pop, s.offset(), gtk::PositionType::Top);
                 self.sel_pop.popup();
             }

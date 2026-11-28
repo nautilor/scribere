@@ -3,16 +3,22 @@ mod complete;
 mod emoji;
 mod format;
 mod hotreload;
+mod keys;
 mod markdown;
 mod palette;
 mod preview;
+mod settings_ui;
+mod spell;
 mod store;
 mod theme;
+mod themes;
+mod vim;
 mod workspaces;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib, pango};
 use std::{
+    collections::HashMap,
     cell::{Cell, RefCell},
     rc::Rc,
     sync::OnceLock,
@@ -197,9 +203,20 @@ struct Ui {
     gutter: gtk::DrawingArea,
     line_numbers: Cell<bool>,
     sidebar: gtk::Box,
+    app: adw::Application,
+    theme_css: gtk::CssProvider,
+    user_themes: RefCell<Vec<themes::Theme>>,
+    theme_id: RefCell<String>,
+    spell: RefCell<spell::Spell>,
+    spell_on: Cell<bool>,
+    spell_langs: RefCell<Vec<String>>,
+    vim_on: Cell<bool>,
+    vim: RefCell<vim::Vim>,
+    vim_label: gtk::Label,
+    flags: RefCell<HashMap<String, bool>>,
+    flag_widgets: Vec<(&'static str, Vec<gtk::Widget>)>,
     all_bar: gtk::Box,
     title_label: gtk::Label,
-    nav: gtk::Box,
     list_title: gtk::Label,
     focus_mode: Cell<bool>,
     history: RefCell<Vec<String>>,
@@ -429,6 +446,7 @@ impl Ui {
         *self.current.borrow_mut() = Some(id.to_string());
         self.comp_hide();
         self.sel_pop.popdown();
+        self.vim_reset();
         self.record_history(id);
         self.loading.set(true);
         self.buffer.set_text(&text);
@@ -529,6 +547,7 @@ impl Ui {
         let cur = self.cursor_lines();
         self.last_cursor.set(cur);
         let boxes = markdown::highlight(&self.buffer, self.live.get(), cur);
+        self.apply_spell();
 
         self.syncing.set(true);
         {
@@ -915,6 +934,8 @@ fn build_ui(app: &adw::Application) {
     let meta_row = gtk::Box::builder().spacing(12).css_classes(["meta-row"]).build();
     meta_row.append(&ws_btn);
     meta_row.append(&date);
+    let vim_label = gtk::Label::builder().label("NORMAL").css_classes(["vim-mode"]).visible(false).valign(gtk::Align::Center).build();
+    meta_row.append(&vim_label);
 
     let card = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).css_classes(["editor-card"]).build();
     card.set_overflow(gtk::Overflow::Hidden);
@@ -999,10 +1020,6 @@ fn build_ui(app: &adw::Application) {
         .css_classes(["tonal-circle"])
         .valign(gtk::Align::Center)
         .build();
-    {
-        let nav = nav.clone();
-        nav_toggle.connect_clicked(move |_| nav.set_visible(!nav.is_visible()));
-    }
     let list_head = gtk::Box::builder().spacing(8).margin_top(16).margin_start(12).margin_end(12).build();
     list_head.append(&nav_toggle);
     list_head.append(&titles);
@@ -1041,6 +1058,29 @@ fn build_ui(app: &adw::Application) {
         .build();
     window.add_css_class("notes-window");
 
+    let st0 = store::load_settings();
+    let flags: HashMap<String, bool> = settings_ui::FLAGS
+        .iter()
+        .map(|(k, _, _)| (k.to_string(), st0.get(&format!("ui.{k}")).is_none_or(|v| v == "true")))
+        .collect();
+    fn w<T: IsA<gtk::Widget>>(x: &T) -> gtk::Widget {
+        x.clone().upcast()
+    }
+    let flag_widgets: Vec<(&'static str, Vec<gtk::Widget>)> = vec![
+        ("nav", vec![w(&nav)]),
+        ("list", vec![w(&list_card)]),
+        ("nav_buttons", vec![w(&back_btn), w(&fwd_btn)]),
+        ("focus", vec![w(&focus_btn)]),
+        ("modes", vec![w(&mode_group)]),
+        ("format", vec![w(&format_btn)]),
+        ("more", vec![w(&more_btn)]),
+        ("trash", vec![w(&delete_btn)]),
+        ("title", vec![w(&title_label)]),
+        ("meta", vec![w(&meta_row)]),
+        ("search", vec![w(&search)]),
+        ("new", vec![w(&new_btn)]),
+    ];
+    let theme_css = gtk::CssProvider::new();
     let ui = Rc::new(Ui {
         window: window.clone(),
         list: list.clone(),
@@ -1063,9 +1103,20 @@ fn build_ui(app: &adw::Application) {
         gutter: gutter.clone(),
         line_numbers: Cell::new(false),
         sidebar: sidebar.clone(),
+        app: app.clone(),
+        theme_css: theme_css.clone(),
+        user_themes: RefCell::new(themes::load_user()),
+        theme_id: RefCell::new(st0.get("theme").cloned().unwrap_or_else(|| "system".into())),
+        spell: RefCell::new(spell::Spell::default()),
+        spell_on: Cell::new(st0.get("spell").is_some_and(|v| v == "true")),
+        spell_langs: RefCell::new(st0.get("spell_langs").map(|s| s.split(',').filter(|c| !c.is_empty()).map(String::from).collect()).unwrap_or_default()),
+        vim_on: Cell::new(st0.get("vim").is_some_and(|v| v == "true")),
+        vim: RefCell::new(vim::Vim::default()),
+        vim_label: vim_label.clone(),
+        flags: RefCell::new(flags),
+        flag_widgets,
         all_bar: all_bar.clone(),
         title_label: title_label.clone(),
-        nav: nav.clone(),
         list_title: list_title.clone(),
         focus_mode: Cell::new(false),
         history: RefCell::new(Vec::new()),
@@ -1282,6 +1333,9 @@ fn build_ui(app: &adw::Application) {
                     _ => {}
                 }
             }
+            if ui2.vim_key(key, state) {
+                return glib::Propagation::Stop;
+            }
             let plain = !state.intersects(
                 gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::ALT_MASK,
             );
@@ -1298,11 +1352,15 @@ fn build_ui(app: &adw::Application) {
         let a = gio::SimpleAction::new(name, None);
         a.connect_activate(move |_, _| f());
         window.add_action(&a);
-        app.set_accels_for_action(&format!("win.{name}"), &[accel]);
+        let _ = accel; // defaults live in keys.rs; apply_keybindings() sets the real ones
     };
     {
         let ui = ui.clone();
         add_action("new-note", "<Control>n", Box::new(move || ui.new_note()));
+    }
+    {
+        let ui = ui.clone();
+        add_action("settings", "<Control>comma", Box::new(move || ui.open_settings()));
     }
     {
         let ui = ui.clone();
@@ -1346,6 +1404,9 @@ fn build_ui(app: &adw::Application) {
         let b = buffer.clone();
         add_action("italic", "<Control>i", Box::new(move || format::wrap(&b, "*", "*", "italic")));
     }
+
+    ui.apply_keybindings();
+    ui.install_spell_actions();
 
     // Colours come from the GTK theme. Watch the user's theme files and
     // re-apply on any change (also covers dark/light switches).
@@ -1404,6 +1465,24 @@ fn build_ui(app: &adw::Application) {
     }
     ui.refresh_list();
     let _ = &ui.window;
+    // theme override provider sits above everything else
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().expect("no display"),
+        &theme_css,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 4,
+    );
+    ui.apply_theme_choice();
+    {
+        let ui2 = ui.clone();
+        nav_toggle.connect_clicked(move |_| ui2.set_flag("nav", !ui2.flag("nav")));
+    }
+    ui.apply_flags();
+    if ui.spell_on.get() {
+        let langs = ui.spell_langs.borrow().clone();
+        ui.spell.borrow_mut().load(&langs);
+        ui.restyle();
+    }
+    ui.update_vim_ui();
     // restore saved view settings
     let st = store::load_settings();
     if st.get("conceal").is_some_and(|v| v == "false") {

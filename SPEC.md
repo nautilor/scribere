@@ -573,3 +573,38 @@ math/Mermaid, nested notebooks, images inside the preview, multiple cursors.
 - Editor header: the **note title** as its own large label, then the workspace pill + date; the first line in the
   text is only mildly emphasised. Headings are coloured with the accent colour.
 - **Line numbers are on by default**; the line under the cursor gets a subtle band (`curline` tag, lowest priority).
+
+---
+
+## 15. Settings window (Ctrl+, by default)
+
+`adw::PreferencesDialog` with four pages (`settings_ui.rs`). Everything applies live and is persisted in
+`settings.tsv` (and `themes.tsv`).
+
+- **Appearance**: "System" (follow the GTK theme) plus built-in themes (Material Dark/Light, Midnight, Nord,
+  Catppuccin Mocha, Gruvbox Dark, Solarized Light, Paper) and **custom themes** (new / edit / delete). A theme is
+  `{name, dark, window_bg, window_fg, view_bg, accent, destructive}`; it is applied by redefining libadwaita's
+  named colours in a provider above everything else (every other colour in the app derives from those) and by
+  forcing the toolkit's dark/light mode. The editor shows a live preview and reverts on cancel.
+- **Editor**: spell checking (switch + one switch per installed Hunspell dictionary, several at once), Vim
+  keybindings, line numbers, hide-markup-while-editing (these last two moved here from the ⋮ menu).
+- **Interface**: switches to show/hide the workspace list, note list, back/forward, distraction-free button,
+  mode switch, formatting button, ⋮ menu, delete button, note title, workspace/date row, backlinks bar, filter
+  field and new-note button (keys `ui.<name>`).
+- **Keys**: every window action has a configurable accelerator (`key.<action>` in `settings.tsv`, empty = unbound).
+  Click Change then press the combination; Backspace unbinds, Escape cancels; at least one of Ctrl/Alt/Super (or
+  an F-key) is required and duplicates are rejected. Per-row reset and "Reset all". Palette and menu hints show the
+  current bindings.
+
+### 15.1 Spell checking
+Pure-Rust Hunspell (`spellbook`). Dictionaries are found in `hunspell`/`myspell` under `XDG_DATA_DIRS`, `/usr/share`,
+`/run/current-system/sw/share` and `~/.local/share` (the flake bundles en_US, it_IT, es_ES, de_DE, pt_BR, nl_NL).
+After every restyle, words are checked (per-word cache) and misspelled ones get an error underline. Skipped: fenced
+and inline code, URLs, paths, e-mail addresses, words with digits/underscores, words under 3 letters and the word
+being typed. Right-click a misspelled word: up to 6 suggestions, "Add to dictionary" (`spell-personal.txt`), "Ignore".
+
+### 15.2 Vim mode (`vim.rs`)
+Normal / insert / visual / visual-line with a mode badge in the metadata row and a block cursor outside insert mode.
+Motions `h j k l w W b B e E 0 ^ $ gg G { } f t F T` with counts; operators `d c y` (doubled `dd cc yy`, `cw` = `ce`,
+`iw`/`aw`); `x X s D C S Y p P u Ctrl+r J r ~ o O i a I A v V`. Not supported: macros, named registers, `/` search,
+ex commands, `.` repeat. Tested with 35 key-sequence cases.

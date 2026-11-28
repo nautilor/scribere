@@ -56,19 +56,20 @@ impl Ui {
         let mut cmd = |g: char, fb: &str, title: &str, hint: &str, run: Rc<dyn Fn(&Rc<Ui>)>| {
             v.push(Entry { glyph: glyph(g, fb), title: title.into(), hint: hint.into(), run });
         };
-        cmd(crate::MDI_PLUS, "list-add-symbolic", "New note", "Ctrl+N", Rc::new(|ui| ui.new_note()));
+        cmd(crate::MDI_PLUS, "list-add-symbolic", "New note", &crate::keys::hint("new-note"), Rc::new(|ui| ui.new_note()));
         cmd(crate::MDI_PENCIL, "document-edit-symbolic", "View: Edit", "", Rc::new(|ui| ui.set_mode(ViewMode::Edit)));
-        cmd(crate::MDI_SPLIT, "view-dual-symbolic", "View: Side by side", "Ctrl+P", Rc::new(|ui| ui.set_mode(ViewMode::Split)));
-        cmd(crate::MDI_EYE, "view-reveal-symbolic", "View: Preview", "Ctrl+E", Rc::new(|ui| ui.set_mode(ViewMode::Preview)));
-        cmd(crate::MDI_EYE_OFF, "view-conceal-symbolic", "Toggle hiding markup while editing", "Ctrl+Shift+E", Rc::new(|ui| ui.preview_btn.set_active(!ui.preview_btn.is_active())));
+        cmd(crate::MDI_SPLIT, "view-dual-symbolic", "View: Side by side", &crate::keys::hint("mode-split"), Rc::new(|ui| ui.set_mode(ViewMode::Split)));
+        cmd(crate::MDI_EYE, "view-reveal-symbolic", "View: Preview", &crate::keys::hint("mode-preview"), Rc::new(|ui| ui.set_mode(ViewMode::Preview)));
+        cmd(crate::MDI_EYE_OFF, "view-conceal-symbolic", "Toggle hiding markup while editing", &crate::keys::hint("live-preview"), Rc::new(|ui| ui.preview_btn.set_active(!ui.preview_btn.is_active())));
         cmd(crate::MDI_LIST_NUMBERED, "view-list-ordered-symbolic", "Toggle line numbers", "", Rc::new(|ui| ui.set_line_numbers(!ui.line_numbers.get())));
-        cmd(crate::MDI_FULLSCREEN, "view-fullscreen-symbolic", "Toggle distraction free mode", "Ctrl+Shift+D", Rc::new(|ui| ui.set_focus_mode(!ui.focus_mode.get())));
-        cmd(crate::MDI_ARROW_LEFT, "go-previous-symbolic", "Go back", "Alt+Left", Rc::new(|ui| ui.nav(-1)));
-        cmd(crate::MDI_ARROW_RIGHT, "go-next-symbolic", "Go forward", "Alt+Right", Rc::new(|ui| ui.nav(1)));
-        cmd('\u{F0349}', "edit-find-symbolic", "Search notes", "Ctrl+F", Rc::new(|ui| {
+        cmd(crate::MDI_FULLSCREEN, "view-fullscreen-symbolic", "Toggle distraction free mode", &crate::keys::hint("focus-mode"), Rc::new(|ui| ui.set_focus_mode(!ui.focus_mode.get())));
+        cmd(crate::MDI_ARROW_LEFT, "go-previous-symbolic", "Go back", &crate::keys::hint("nav-back"), Rc::new(|ui| ui.nav(-1)));
+        cmd(crate::MDI_ARROW_RIGHT, "go-next-symbolic", "Go forward", &crate::keys::hint("nav-forward"), Rc::new(|ui| ui.nav(1)));
+        cmd('\u{F0349}', "edit-find-symbolic", "Search notes", &crate::keys::hint("find"), Rc::new(|ui| {
             ui.search.grab_focus();
         }));
         cmd('\u{F06B8}', "view-list-symbolic", "Show all notes", "", Rc::new(|ui| ui.set_workspace(None)));
+        cmd('\u{F0493}', "preferences-system-symbolic", "Open settings", &crate::keys::hint("settings"), Rc::new(|ui| ui.open_settings()));
         cmd(crate::MDI_PLUS, "list-add-symbolic", "New workspace", "", Rc::new(|ui| ui.open_workspace_dialog(None)));
         if let Some(id) = self.selected_ws.borrow().clone() {
             if let Some(ws) = self.workspaces.borrow().iter().find(|w| w.id == id).cloned() {

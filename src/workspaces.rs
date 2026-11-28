@@ -43,7 +43,7 @@ pub fn ws_icon(key: &str) -> gtk::Widget {
 }
 
 /// Readable text colour (black or white) on top of `hex`.
-fn on_color(hex: &str) -> &'static str {
+pub(crate) fn on_color(hex: &str) -> &'static str {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0);
     let (r, g, b) = ((v >> 16) & 255, (v >> 8) & 255, v & 255);
     if (299 * r + 587 * g + 114 * b) / 1000 > 150 {

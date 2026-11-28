@@ -7,6 +7,9 @@
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # Hunspell dictionaries offered by the spell checker
+      dicts = pkgs: with pkgs.hunspellDicts; [ en_US it_IT es_ES de_DE pt_BR nl_NL ];
+      dictShare = pkgs: pkgs.lib.concatMapStringsSep ":" (d: "${d}/share") (dicts pkgs);
     in
     {
       packages = forAll (pkgs: {
@@ -19,7 +22,11 @@
           };
           cargoLock.lockFile = ./Cargo.lock;
           nativeBuildInputs = [ pkgs.pkg-config pkgs.wrapGAppsHook4 pkgs.desktop-file-utils ];
-          buildInputs = [ pkgs.gtk4 pkgs.libadwaita pkgs.adwaita-icon-theme ];
+          buildInputs = [ pkgs.gtk4 pkgs.libadwaita pkgs.adwaita-icon-theme ] ++ dicts pkgs;
+
+          preFixup = ''
+            gappsWrapperArgs+=(--prefix XDG_DATA_DIRS : "${dictShare pkgs}")
+          '';
 
           postInstall = ''
             install -Dm644 data/dev.expressive.Notes.desktop \
@@ -72,10 +79,10 @@
             gsettings-desktop-schemas
             adwaita-icon-theme
             hicolor-icon-theme
-          ];
+          ] ++ dicts pkgs;
           RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
           shellHook = ''
-            export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk4}/share/gsettings-schemas/${pkgs.gtk4.name}:${pkgs.adwaita-icon-theme}/share:${pkgs.hicolor-icon-theme}/share:''${XDG_DATA_DIRS:-}"
+            export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk4}/share/gsettings-schemas/${pkgs.gtk4.name}:${pkgs.adwaita-icon-theme}/share:${pkgs.hicolor-icon-theme}/share:${dictShare pkgs}:''${XDG_DATA_DIRS:-}"
             echo "Expressive Notes dev shell - run: cargo run"
           '';
         };

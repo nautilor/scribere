@@ -1,0 +1,778 @@
+//! Vim motions for the editor: normal / insert / visual / visual-line modes,
+//! counts, the d / c / y operators with motions and `iw`/`aw`, and the usual
+//! single-key commands. Not supported: macros, registers other than the
+//! unnamed one, `/` search, ex commands and `.` repeat.
+
+use crate::Ui;
+use gtk::{gdk, prelude::*};
+use std::rc::Rc;
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    #[default]
+    Normal,
+    Insert,
+    Visual,
+    VisualLine,
+}
+
+#[derive(Default)]
+pub struct Vim {
+    pub mode: Mode,
+    count: String,
+    op: Option<char>,
+    op_count: usize,
+    g: bool,
+    awaiting: Option<char>,
+    obj: Option<char>,
+    reg: String,
+    reg_line: bool,
+    anchor: usize,
+    vcur: usize,
+    want_col: Option<usize>,
+}
+
+// ---------- text helpers (char indices) ----------
+
+fn ls(t: &[char], i: usize) -> usize {
+    let i = i.min(t.len());
+    t[..i].iter().rposition(|c| *c == '\n').map_or(0, |p| p + 1)
+}
+
+fn le(t: &[char], i: usize) -> usize {
+    let i = i.min(t.len());
+    t[i..].iter().position(|c| *c == '\n').map_or(t.len(), |p| i + p)
+}
+
+fn first_nonblank(t: &[char], i: usize) -> usize {
+    let s = ls(t, i);
+    let e = le(t, i);
+    (s..e).find(|&k| !t[k].is_whitespace()).unwrap_or(s)
+}
+
+fn line_no(t: &[char], i: usize) -> usize {
+    t[..i.min(t.len())].iter().filter(|c| **c == '\n').count()
+}
+
+fn line_start_of(t: &[char], line: usize) -> usize {
+    let mut n = 0;
+    for (i, c) in t.iter().enumerate() {
+        if n == line {
+            return i;
+        }
+        if *c == '\n' {
+            n += 1;
+        }
+    }
+    if n == line {
+        t.len()
+    } else {
+        ls(t, t.len())
+    }
+}
+
+fn last_line(t: &[char]) -> usize {
+    t.iter().filter(|c| **c == '\n').count()
+}
+
+fn class(c: char, big: bool) -> u8 {
+    if c.is_whitespace() {
+        0
+    } else if big || c.is_alphanumeric() || c == '_' {
+        1
+    } else {
+        2
+    }
+}
+
+fn next_word(t: &[char], mut i: usize, big: bool) -> usize {
+    let n = t.len();
+    if i >= n {
+        return n;
+    }
+    let c0 = class(t[i], big);
+    if c0 != 0 {
+        while i < n && class(t[i], big) == c0 {
+            i += 1;
+        }
+    }
+    while i < n && class(t[i], big) == 0 {
+        i += 1;
+    }
+    i
+}
+
+fn prev_word(t: &[char], i: usize, big: bool) -> usize {
+    if i == 0 {
+        return 0;
+    }
+    let mut i = i - 1;
+    while i > 0 && class(t[i], big) == 0 {
+        i -= 1;
+    }
+    let c = class(t[i], big);
+    while i > 0 && class(t[i - 1], big) == c {
+        i -= 1;
+    }
+    i
+}
+
+fn end_word(t: &[char], i: usize, big: bool) -> usize {
+    let n = t.len();
+    let mut i = i + 1;
+    while i < n && class(t[i], big) == 0 {
+        i += 1;
+    }
+    if i >= n {
+        return n.saturating_sub(1);
+    }
+    let c = class(t[i], big);
+    while i + 1 < n && class(t[i + 1], big) == c {
+        i += 1;
+    }
+    i
+}
+
+/// Clamp a normal-mode cursor onto a character of its line.
+fn clamp_normal(t: &[char], i: usize) -> usize {
+    let i = i.min(t.len());
+    let (s, e) = (ls(t, i), le(t, i));
+    if e == s {
+        s
+    } else {
+        i.min(e - 1)
+    }
+}
+
+struct Motion {
+    target: usize,
+    linewise: bool,
+    inclusive: bool,
+}
+
+impl Ui {
+    fn vtext(&self) -> Vec<char> {
+        let (s, e) = self.buffer.bounds();
+        self.buffer.text(&s, &e, false).chars().collect()
+    }
+
+    fn vpos(&self) -> usize {
+        self.buffer.iter_at_mark(&self.buffer.get_insert()).offset() as usize
+    }
+
+    fn vset(&self, off: usize) {
+        let it = self.buffer.iter_at_offset(off as i32);
+        self.buffer.place_cursor(&it);
+        self.view.scroll_mark_onscreen(&self.buffer.get_insert());
+    }
+
+    fn vdelete(&self, s: usize, e: usize) {
+        if s >= e {
+            return;
+        }
+        let mut a = self.buffer.iter_at_offset(s as i32);
+        let mut b = self.buffer.iter_at_offset(e as i32);
+        self.buffer.delete(&mut a, &mut b);
+    }
+
+    fn vinsert(&self, at: usize, text: &str) {
+        let mut it = self.buffer.iter_at_offset(at as i32);
+        self.buffer.insert(&mut it, text);
+    }
+
+    pub fn update_vim_ui(&self) {
+        if !self.vim_on.get() {
+            self.vim_label.set_visible(false);
+            self.view.set_overwrite(false);
+            return;
+        }
+        let mode = self.vim.borrow().mode;
+        self.vim_label.set_visible(true);
+        self.vim_label.set_text(match mode {
+            Mode::Normal => "NORMAL",
+            Mode::Insert => "INSERT",
+            Mode::Visual => "VISUAL",
+            Mode::VisualLine => "V-LINE",
+        });
+        // block-ish cursor outside insert mode
+        self.view.set_overwrite(mode != Mode::Insert);
+    }
+
+    pub fn set_vim(&self, on: bool) {
+        self.vim_on.set(on);
+        *self.vim.borrow_mut() = Vim::default();
+        self.update_vim_ui();
+        crate::store::save_settings(&[("vim", on.to_string())]);
+    }
+
+    pub fn vim_reset(&self) {
+        if self.vim_on.get() {
+            *self.vim.borrow_mut() = Vim::default();
+            self.update_vim_ui();
+        }
+    }
+
+    fn vim_to_normal(&self, v: &mut Vim) {
+        let t = self.vtext();
+        let was_insert = v.mode == Mode::Insert;
+        let pos = if matches!(v.mode, Mode::Visual | Mode::VisualLine) { v.vcur } else { self.vpos() };
+        v.mode = Mode::Normal;
+        v.count.clear();
+        v.op = None;
+        v.g = false;
+        v.awaiting = None;
+        v.obj = None;
+        let mut p = pos;
+        if was_insert && p > ls(&t, p) {
+            p -= 1;
+        }
+        self.vset(clamp_normal(&t, p));
+    }
+
+    /// Entry point from the editor's key controller. Returns true when the key was consumed.
+    pub fn vim_key(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) -> bool {
+        if !self.vim_on.get() {
+            return false;
+        }
+        let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+        if state.contains(gdk::ModifierType::ALT_MASK) {
+            return false;
+        }
+        let mode = self.vim.borrow().mode;
+        let is_esc = key == gdk::Key::Escape || (ctrl && key == gdk::Key::bracketleft);
+        if mode == Mode::Insert {
+            if is_esc {
+                let mut v = std::mem::take(&mut *self.vim.borrow_mut());
+                self.vim_to_normal(&mut v);
+                *self.vim.borrow_mut() = v;
+                self.update_vim_ui();
+                return true;
+            }
+            return false;
+        }
+        if is_esc {
+            let mut v = std::mem::take(&mut *self.vim.borrow_mut());
+            self.vim_to_normal(&mut v);
+            *self.vim.borrow_mut() = v;
+            self.update_vim_ui();
+            return true;
+        }
+        if ctrl {
+            if key == gdk::Key::r {
+                self.buffer.redo();
+                return true;
+            }
+            return false; // let application shortcuts through
+        }
+        let ch = match key {
+            gdk::Key::Return | gdk::Key::KP_Enter => 'j',
+            gdk::Key::BackSpace => 'h',
+            gdk::Key::Delete => 'x',
+            gdk::Key::Tab | gdk::Key::ISO_Left_Tab => return true,
+            _ => match key.to_unicode() {
+                Some(c) if !c.is_control() => c,
+                _ => return false, // arrows, page keys...
+            },
+        };
+        self.vim_feed(ch);
+        true
+    }
+
+    /// Feed one typed character to the vim state machine (also used by tests).
+    pub fn vim_feed(&self, ch: char) {
+        let mut v = std::mem::take(&mut *self.vim.borrow_mut());
+        let plain = v.op.is_none() && !v.g && v.awaiting.is_none() && v.obj.is_none();
+        if ch == 'u' && plain && v.mode == Mode::Normal {
+            // GTK ignores undo() while a user-action group is open
+            self.buffer.undo();
+        } else {
+            self.buffer.begin_user_action();
+            self.vim_step(&mut v, ch);
+            self.buffer.end_user_action();
+        }
+        *self.vim.borrow_mut() = v;
+        self.update_vim_ui();
+    }
+
+    fn show_selection(&self, v: &Vim, t: &[char]) {
+        let (a, c) = (v.anchor, v.vcur);
+        let (s, e) = match v.mode {
+            Mode::VisualLine => {
+                let (lo, hi) = (a.min(c), a.max(c));
+                (ls(t, lo), (le(t, hi) + 1).min(t.len()))
+            }
+            _ => (a.min(c), (a.max(c) + 1).min(t.len())),
+        };
+        let (ins, bound) = if c >= a { (e, s) } else { (s, e) };
+        let i = self.buffer.iter_at_offset(ins as i32);
+        let b = self.buffer.iter_at_offset(bound as i32);
+        self.buffer.select_range(&i, &b);
+        self.view.scroll_mark_onscreen(&self.buffer.get_insert());
+    }
+
+    fn yank(&self, v: &mut Vim, text: String, linewise: bool) {
+        self.view.clipboard().set_text(&text);
+        v.reg = text;
+        v.reg_line = linewise;
+    }
+
+    /// Apply operator `op` to `[s, e)` (or to whole lines when `linewise`).
+    fn operate(&self, v: &mut Vim, op: char, s: usize, e: usize, linewise: bool) {
+        let t = self.vtext();
+        let (mut s, mut e) = (s.min(t.len()), e.min(t.len()));
+        if linewise {
+            // s/e are offsets somewhere inside the first and last line
+            let (lo, hi) = (s.min(e), s.max(e));
+            s = ls(&t, lo);
+            let end = le(&t, hi);
+            e = if op == 'c' { end } else { (end + 1).min(t.len()) }; // `cc` keeps the emptied line
+        }
+        if s >= e && op != 'c' {
+            return;
+        }
+        let mut text: String = t[s..e].iter().collect();
+        if linewise && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        self.yank(v, text, linewise);
+        match op {
+            'y' => {
+                self.vset(clamp_normal(&t, s));
+                v.mode = Mode::Normal;
+            }
+            'd' => {
+                let mut start = s;
+                if linewise && e == t.len() && s > 0 {
+                    start = s - 1; // last line: drop the preceding newline instead
+                }
+                self.vdelete(start, e);
+                let t2 = self.vtext();
+                let pos = if linewise { first_nonblank(&t2, start.min(t2.len())) } else { start };
+                v.mode = Mode::Normal;
+                self.vset(clamp_normal(&t2, pos));
+            }
+            _ => {
+                // 'c'
+                self.vdelete(s, e);
+                self.vset(s);
+                v.mode = Mode::Insert;
+            }
+        }
+        v.op = None;
+        v.count.clear();
+    }
+
+    fn motion(&self, v: &Vim, t: &[char], i: usize, key: char, n: usize, has_count: bool, op: bool) -> Option<Motion> {
+        let m = |target, linewise, inclusive| Some(Motion { target, linewise, inclusive });
+        match key {
+            'h' => m(i.saturating_sub(n).max(ls(t, i)), false, false),
+            'l' => m((i + n).min(le(t, i)), false, false),
+            'j' | 'k' => {
+                let col = v.want_col.unwrap_or(i - ls(t, i));
+                let cur = line_no(t, i);
+                let last = last_line(t);
+                let target_line = if key == 'j' { (cur + n).min(last) } else { cur.saturating_sub(n) };
+                if (key == 'j' && cur == last) || (key == 'k' && cur == 0) {
+                    return if op { None } else { m(i, true, false) };
+                }
+                let s = line_start_of(t, target_line);
+                let e = le(t, s);
+                m((s + col).min(if e > s { e - 1 } else { s }), true, false)
+            }
+            'w' | 'W' => {
+                let mut p = i;
+                for _ in 0..n {
+                    p = next_word(t, p, key == 'W');
+                }
+                // `dw` / `yw` on a single word stay inside the line
+                if op && n == 1 {
+                    p = p.min(le(t, i));
+                }
+                m(p, false, false)
+            }
+            'b' | 'B' => {
+                let mut p = i;
+                for _ in 0..n {
+                    p = prev_word(t, p, key == 'B');
+                }
+                m(p, false, false)
+            }
+            'e' | 'E' => {
+                let mut p = i;
+                for _ in 0..n {
+                    p = end_word(t, p, key == 'E');
+                }
+                m(p, false, true)
+            }
+            '0' => m(ls(t, i), false, false),
+            '^' => m(first_nonblank(t, i), false, false),
+            '$' => {
+                let mut p = i;
+                for _ in 1..n {
+                    p = le(t, p) + 1;
+                }
+                let e = le(t, p.min(t.len()));
+                m(if e > ls(t, e) { e - 1 } else { e }, false, true)
+            }
+            'G' => {
+                let line = if has_count { (n - 1).min(last_line(t)) } else { last_line(t) };
+                m(first_nonblank(t, line_start_of(t, line)), true, false)
+            }
+            'g' => {
+                // gg
+                let line = if has_count { (n - 1).min(last_line(t)) } else { 0 };
+                m(first_nonblank(t, line_start_of(t, line)), true, false)
+            }
+            '}' => {
+                let mut line = line_no(t, i);
+                let last = last_line(t);
+                for _ in 0..n {
+                    line += 1;
+                    while line < last && le(t, line_start_of(t, line)) != line_start_of(t, line) {
+                        line += 1;
+                    }
+                }
+                m(line_start_of(t, line.min(last)), false, false)
+            }
+            '{' => {
+                let mut line = line_no(t, i);
+                for _ in 0..n {
+                    line = line.saturating_sub(1);
+                    while line > 0 && le(t, line_start_of(t, line)) != line_start_of(t, line) {
+                        line -= 1;
+                    }
+                }
+                m(line_start_of(t, line), false, false)
+            }
+            _ => None,
+        }
+    }
+
+    /// `f`/`t`/`F`/`T` + char.
+    fn find_char(&self, t: &[char], i: usize, kind: char, target: char, n: usize) -> Option<Motion> {
+        let (s, e) = (ls(t, i), le(t, i));
+        let mut p = i;
+        for _ in 0..n {
+            match kind {
+                'f' | 't' => {
+                    p = (p + 1..e).find(|&k| t[k] == target)?;
+                }
+                _ => {
+                    p = (s..p).rev().find(|&k| t[k] == target)?;
+                }
+            }
+        }
+        let p = match kind {
+            't' => p.saturating_sub(1),
+            'T' => p + 1,
+            _ => p,
+        };
+        Some(Motion { target: p, linewise: false, inclusive: matches!(kind, 'f' | 't') })
+    }
+
+    fn finish_motion(&self, v: &mut Vim, t: &[char], i: usize, mo: Motion, key: char) {
+        if let Some(op) = v.op {
+            let (lo, hi) = (i.min(mo.target), i.max(mo.target));
+            let end = if mo.inclusive { hi + 1 } else { hi };
+            // `cw` behaves like `ce`
+            let (lo, end) = if op == 'c' && matches!(key, 'w' | 'W') && !mo.linewise && t.get(i).is_some_and(|c| !c.is_whitespace()) {
+                let big = key == 'W';
+                let cl = class(t[i], big);
+                let mut e = i;
+                while e + 1 < t.len() && t[e + 1] != '\n' && class(t[e + 1], big) == cl {
+                    e += 1;
+                }
+                (i, e + 1)
+            } else {
+                (lo, end)
+            };
+            self.operate(v, op, lo, end, mo.linewise);
+            return;
+        }
+        if matches!(v.mode, Mode::Visual | Mode::VisualLine) {
+            v.vcur = mo.target.min(t.len().saturating_sub(1));
+            if !matches!(key, 'j' | 'k') {
+                v.want_col = None;
+            } else if v.want_col.is_none() {
+                v.want_col = Some(i - ls(t, i));
+            }
+            self.show_selection(v, t);
+            return;
+        }
+        if matches!(key, 'j' | 'k') {
+            if v.want_col.is_none() {
+                v.want_col = Some(i - ls(t, i));
+            }
+        } else {
+            v.want_col = None;
+        }
+        self.vset(clamp_normal(t, mo.target));
+    }
+
+    fn text_object(&self, v: &mut Vim, t: &[char], i: usize, kind: char, ch: char) {
+        if ch != 'w' || t.is_empty() {
+            v.op = None;
+            return;
+        }
+        let i = i.min(t.len() - 1);
+        let c = class(t[i], false);
+        let (mut s, mut e) = (i, i + 1);
+        while s > 0 && class(t[s - 1], false) == c && t[s - 1] != '\n' {
+            s -= 1;
+        }
+        while e < t.len() && class(t[e], false) == c && t[e] != '\n' {
+            e += 1;
+        }
+        if kind == 'a' {
+            // include trailing (else leading) blanks
+            let mut e2 = e;
+            while e2 < t.len() && t[e2] == ' ' {
+                e2 += 1;
+            }
+            if e2 > e {
+                e = e2;
+            } else {
+                while s > 0 && t[s - 1] == ' ' {
+                    s -= 1;
+                }
+            }
+        }
+        if let Some(op) = v.op {
+            self.operate(v, op, s, e, false);
+        }
+    }
+
+    fn vim_step(&self, v: &mut Vim, ch: char) {
+        let t = self.vtext();
+        let visual = matches!(v.mode, Mode::Visual | Mode::VisualLine);
+        let i = if visual { v.vcur } else { self.vpos() };
+
+        // two-key sequences
+        if let Some(a) = v.awaiting.take() {
+            let n = v.count.parse::<usize>().unwrap_or(1).max(1);
+            if a == 'r' {
+                let e = le(&t, i);
+                if i + n <= e && !visual {
+                    let repl: String = std::iter::repeat(ch).take(n).collect();
+                    self.vdelete(i, i + n);
+                    self.vinsert(i, &repl);
+                    self.vset(i + n - 1);
+                }
+                v.count.clear();
+            } else {
+                let total = v.op_count.max(1) * n;
+                if let Some(mo) = self.find_char(&t, i, a, ch, total) {
+                    self.finish_motion(v, &t, i, mo, a);
+                } else {
+                    v.op = None;
+                }
+                v.count.clear();
+            }
+            return;
+        }
+        if v.g {
+            v.g = false;
+            if ch == 'g' {
+                let n = v.count.parse::<usize>().unwrap_or(0);
+                if let Some(mo) = self.motion(v, &t, i, 'g', n.max(1), n > 0, v.op.is_some()) {
+                    self.finish_motion(v, &t, i, mo, 'g');
+                }
+            }
+            v.count.clear();
+            return;
+        }
+        if let Some(kind) = v.obj.take() {
+            self.text_object(v, &t, i, kind, ch);
+            v.count.clear();
+            return;
+        }
+        if ch.is_ascii_digit() && (ch != '0' || !v.count.is_empty()) {
+            v.count.push(ch);
+            return;
+        }
+        let has_count = !v.count.is_empty();
+        let n = v.count.parse::<usize>().unwrap_or(1).max(1);
+
+        // operators (and their doubled forms)
+        if matches!(ch, 'd' | 'c' | 'y') {
+            if visual {
+                let (lo, hi) = (v.anchor.min(v.vcur), v.anchor.max(v.vcur));
+                let line = v.mode == Mode::VisualLine;
+                self.operate(v, ch, lo, if line { hi } else { hi + 1 }, line);
+                return;
+            }
+            if v.op == Some(ch) {
+                let total = v.op_count.max(1) * n;
+                let last = last_line(&t);
+                let cur = line_no(&t, i);
+                let end_line = (cur + total - 1).min(last);
+                let end_off = line_start_of(&t, end_line);
+                self.operate(v, ch, i, end_off.max(i), true);
+                return;
+            }
+            v.op = Some(ch);
+            v.op_count = n;
+            v.count.clear();
+            return;
+        }
+        if v.op.is_some() && matches!(ch, 'i' | 'a') {
+            v.obj = Some(ch);
+            return;
+        }
+
+        // motions
+        if matches!(ch, 'h' | 'j' | 'k' | 'l' | 'w' | 'W' | 'b' | 'B' | 'e' | 'E' | '0' | '^' | '$' | 'G' | '{' | '}') {
+            let total = if v.op.is_some() { v.op_count.max(1) * n } else { n };
+            let counted = has_count || v.op_count > 1;
+            if let Some(mo) = self.motion(v, &t, i, ch, total, counted, v.op.is_some()) {
+                self.finish_motion(v, &t, i, mo, ch);
+            } else {
+                v.op = None;
+            }
+            v.count.clear();
+            return;
+        }
+        if ch == 'g' {
+            v.g = true;
+            return;
+        }
+        if matches!(ch, 'f' | 't' | 'F' | 'T') {
+            v.awaiting = Some(ch);
+            return;
+        }
+
+        v.op = None;
+        v.count.clear();
+        let (lend, lstart) = (le(&t, i), ls(&t, i));
+        match ch {
+            'i' => v.mode = Mode::Insert,
+            'a' => {
+                if lend > lstart {
+                    self.vset((i + 1).min(lend));
+                }
+                v.mode = Mode::Insert;
+            }
+            'I' => {
+                self.vset(first_nonblank(&t, i));
+                v.mode = Mode::Insert;
+            }
+            'A' => {
+                self.vset(lend);
+                v.mode = Mode::Insert;
+            }
+            'o' if !visual => {
+                self.vinsert(lend, "\n");
+                self.vset(lend + 1);
+                v.mode = Mode::Insert;
+            }
+            'O' if !visual => {
+                self.vinsert(lstart, "\n");
+                self.vset(lstart);
+                v.mode = Mode::Insert;
+            }
+            'v' | 'V' => {
+                let target = if ch == 'v' { Mode::Visual } else { Mode::VisualLine };
+                if v.mode == target {
+                    self.vim_to_normal(v);
+                } else {
+                    if !visual {
+                        v.anchor = i;
+                        v.vcur = i;
+                    }
+                    v.mode = target;
+                    self.show_selection(v, &t);
+                }
+            }
+            'x' | 'X' | 's' | 'D' | 'C' | 'S' | 'Y' if !visual => match ch {
+                'x' => self.operate(v, 'd', i, (i + n).min(lend), false),
+                'X' => self.operate(v, 'd', i.saturating_sub(n).max(lstart), i, false),
+                's' => self.operate(v, 'c', i, (i + n).min(lend), false),
+                'D' => self.operate(v, 'd', i, lend, false),
+                'C' => self.operate(v, 'c', i, lend, false),
+                'S' => self.operate(v, 'c', i, i, true),
+                _ => self.operate(v, 'y', i, i, true),
+            },
+            'x' | 's' | 'X' | 'D' | 'C' | 'S' | 'Y' if visual => {
+                let (lo, hi) = (v.anchor.min(v.vcur), v.anchor.max(v.vcur));
+                let line = v.mode == Mode::VisualLine || matches!(ch, 'X' | 'D' | 'S' | 'C' | 'Y');
+                let op = match ch {
+                    's' | 'C' | 'S' => 'c',
+                    'Y' => 'y',
+                    _ => 'd',
+                };
+                self.operate(v, op, lo, if line { hi } else { hi + 1 }, line);
+            }
+            'p' | 'P' => {
+                if v.reg.is_empty() {
+                    return;
+                }
+                let reg = v.reg.clone();
+                if v.reg_line {
+                    let body = reg.trim_end_matches('\n');
+                    for _ in 0..n {
+                        let t = self.vtext();
+                        if ch == 'p' {
+                            let e = le(&t, i);
+                            if e >= t.len() {
+                                self.vinsert(e, &format!("\n{body}"));
+                            } else {
+                                self.vinsert(e + 1, &format!("{body}\n"));
+                            }
+                        } else {
+                            self.vinsert(ls(&t, i), &format!("{body}\n"));
+                        }
+                    }
+                    let t = self.vtext();
+                    let line = if ch == 'p' { line_no(&t, i) + 1 } else { line_no(&t, i) };
+                    self.vset(first_nonblank(&t, line_start_of(&t, line)));
+                } else {
+                    let at = if ch == 'p' && lend > lstart { (i + 1).min(lend) } else { i };
+                    let rep: String = std::iter::repeat(reg.as_str()).take(n).collect();
+                    self.vinsert(at, &rep);
+                    let t = self.vtext();
+                    self.vset(clamp_normal(&t, at + rep.chars().count().saturating_sub(1)));
+                }
+            }
+            'u' => self.buffer.undo(),
+            'J' => {
+                for _ in 0..n.max(2) - 1 {
+                    let t = self.vtext();
+                    let e = le(&t, i);
+                    if e >= t.len() {
+                        break;
+                    }
+                    let mut k = e + 1;
+                    while k < t.len() && matches!(t[k], ' ' | '\t') {
+                        k += 1;
+                    }
+                    let sep = if t.get(k).is_none_or(|c| *c == '\n') || e == lstart || t[e - 1] == ' ' { "" } else { " " };
+                    self.vdelete(e, k);
+                    self.vinsert(e, sep);
+                    self.vset(e);
+                }
+            }
+            'r' if !visual => v.awaiting = Some('r'),
+            '~' if !visual => {
+                let mut p = i;
+                for _ in 0..n {
+                    let t = self.vtext();
+                    if p >= le(&t, p) {
+                        break;
+                    }
+                    let c = t[p];
+                    let sw: String = if c.is_uppercase() { c.to_lowercase().collect() } else { c.to_uppercase().collect() };
+                    self.vdelete(p, p + 1);
+                    self.vinsert(p, &sw);
+                    p += 1;
+                }
+                let t = self.vtext();
+                self.vset(clamp_normal(&t, p));
+            }
+            'o' if visual => {
+                std::mem::swap(&mut v.anchor, &mut v.vcur);
+                self.show_selection(v, &t);
+            }
+            _ => {}
+        }
+    }
+}

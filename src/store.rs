@@ -17,7 +17,7 @@ pub struct Note {
     pub workspace: Option<String>,
 }
 
-fn dir() -> PathBuf {
+pub fn dir() -> PathBuf {
     let d = glib::user_data_dir().join("expressive-notes");
     let _ = fs::create_dir_all(&d);
     d

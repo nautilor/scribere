@@ -498,4 +498,6 @@ button.ws-row {
   font-size: 13px;
 }
 button.ws-row .glyph { font-size: 15px; }
+
+.vim-mode { font-size: 11px; font-weight: 800; padding: 2px 10px; border-radius: 10px; background: @m3_primary; color: @m3_on_primary; }
 "#;

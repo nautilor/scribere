@@ -273,22 +273,16 @@ impl Ui {
         let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).build();
         let rows: Vec<(char, &str, String, Rc<dyn Fn(&Rc<Ui>)>)> = vec![
             (
-                crate::MDI_LIST_NUMBERED,
-                "view-list-ordered-symbolic",
-                if self.line_numbers.get() { "Hide line numbers".into() } else { "Show line numbers".into() },
-                Rc::new(|ui: &Rc<Ui>| ui.set_line_numbers(!ui.line_numbers.get())),
-            ),
-            (
-                crate::MDI_EYE_OFF,
-                "view-conceal-symbolic",
-                if self.preview_btn.is_active() { "Show markup while editing  (Ctrl+Shift+E)".into() } else { "Hide markup while editing  (Ctrl+Shift+E)".into() },
-                Rc::new(|ui: &Rc<Ui>| ui.preview_btn.set_active(!ui.preview_btn.is_active())),
-            ),
-            (
                 crate::MDI_FULLSCREEN,
                 "view-fullscreen-symbolic",
-                "Distraction free  (Ctrl+Shift+D)".into(),
+                format!("Distraction free  ({})", crate::keys::hint("focus-mode")),
                 Rc::new(|ui: &Rc<Ui>| ui.set_focus_mode(!ui.focus_mode.get())),
+            ),
+            (
+                '\u{F0493}',
+                "preferences-system-symbolic",
+                format!("Settings\u{2026}  ({})", crate::keys::hint("settings")),
+                Rc::new(|ui: &Rc<Ui>| ui.open_settings()),
             ),
         ];
         for (glyph, fallback, label, action) in rows {
@@ -337,7 +331,7 @@ impl Ui {
             }
             None => vec![],
         };
-        self.backlinks.set_visible(!linked.is_empty());
+        self.backlinks.set_visible(!linked.is_empty() && self.flag("backlinks"));
         if linked.is_empty() {
             return;
         }

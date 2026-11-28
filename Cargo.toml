@@ -8,6 +8,7 @@ description = "Material 3 Expressive markdown notes for GTK4"
 gtk = { package = "gtk4", version = "0.10", features = ["v4_12"] }
 adw = { package = "libadwaita", version = "0.8", features = ["v1_5"] }
 pulldown-cmark = { version = "0.13", default-features = false }
+spellbook = "0.4"
 syntect = { version = "5", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
 
 # regex-heavy highlighter is unusably slow unoptimised
