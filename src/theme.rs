@@ -501,6 +501,10 @@ button.ws-row {
 button.ws-row .glyph { font-size: 15px; }
 
 .vim-mode { font-size: 11px; font-weight: 800; padding: 2px 10px; border-radius: 10px; background: @m3_primary; color: @m3_on_primary; }
+.vim-mode.vim-normal { background: @m3_primary; color: @m3_on_primary; }
+.vim-mode.vim-insert { background: #2e9e5b; color: #ffffff; }
+.vim-mode.vim-visual { background: #e0902a; color: #1c1200; }
+.vim-mode.vim-vline  { background: #c2477d; color: #ffffff; }
 
 /* ---------- resizable pane handles ---------- */
 paned > separator,

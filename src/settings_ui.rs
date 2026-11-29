@@ -451,6 +451,15 @@ impl Ui {
         self.apply_flags();
     }
 
+    /// Focus the note filter, showing it first when it is switched off in the settings.
+    pub fn focus_search(&self) {
+        if !self.flag("list") {
+            return;
+        }
+        self.search.set_visible(true);
+        self.search.grab_focus();
+    }
+
     pub fn apply_flags(&self) {
         for (key, widgets) in &self.flag_widgets {
             let v = self.flag(key);

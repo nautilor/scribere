@@ -198,6 +198,20 @@ impl Ui {
         let sel = self.comp.borrow().as_ref().map(|c| c.selected as i32);
         if let Some(r) = sel.and_then(|i| self.comp_list.row_at_index(i)) {
             self.comp_list.select_row(Some(&r));
+            self.comp_scroll_to(&r);
+        }
+    }
+
+    /// Keep the selected row inside the popup's visible area.
+    fn comp_scroll_to(&self, row: &gtk::ListBoxRow) {
+        let Some(sw) = self.comp_list.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() else { return };
+        let Some(b) = row.compute_bounds(&self.comp_list) else { return };
+        let adj = sw.vadjustment();
+        let (top, bottom) = (b.y() as f64, (b.y() + b.height()) as f64);
+        if top < adj.value() {
+            adj.set_value(top);
+        } else if bottom > adj.value() + adj.page_size() {
+            adj.set_value(bottom - adj.page_size());
         }
     }
 

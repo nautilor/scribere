@@ -279,7 +279,8 @@ that also shows the workspace **name**. `All` is neutral when idle and uses the 
 | Key | Action |
 | --- | --- |
 | Ctrl+N | New note |
-| Ctrl+F | Focus search |
+| Ctrl+F | Focus search (shows the filter again if it is switched off in the settings; it hides when focus leaves and it is empty) |
+| Ctrl+Up / Ctrl+Down | Move the selected lines (or the cursor line) up / down; in V-LINE the selection follows |
 | Ctrl+B / Ctrl+I | Bold / italic (wrap selection) |
 | Ctrl+E | Toggle live preview |
 | Enter | Continue/end a list (4.2) |
@@ -609,6 +610,9 @@ Normal / insert / visual / visual-line with a mode badge in the metadata row and
 Motions `h j k l w W b B e E 0 ^ $ gg G { } f t F T` with counts; operators `d c y` (doubled `dd cc yy`, `cw` = `ce`,
 `iw`/`aw`); `x X s D C S Y p P u Ctrl+r J r ~ o O i a I A v V`. Not supported: macros, named registers, `/` search,
 ex commands, `.` repeat. Tested with 35 key-sequence cases.
+Arrow keys, Home and End act as `h j k l 0 $` in normal and visual modes (left to the toolkit they collapse the visual
+selection). Enter on a task line (`- [ ]`, `1. [x]`) in normal mode toggles it; elsewhere it is `j`. The badge colour
+follows the mode (accent / green / amber / pink for normal / insert / visual / V-LINE).
 
 ### 15.3 Resizable columns
 The three columns are two nested `GtkPaned`s: `[ workspace list | note list ] | editor` with a 4 px handle that

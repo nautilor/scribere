@@ -48,6 +48,7 @@ These are the defaults; all of them can be changed in **Settings > Keys**.
 | --- | --- |
 | `Ctrl+N` | New note |
 | `Ctrl+F` | Search notes |
+| `Ctrl+Up` / `Ctrl+Down` | Move selected lines up / down |
 | `Ctrl+K` | Command palette |
 | `Ctrl+,` | Settings |
 | `Ctrl+B` / `Ctrl+I` | Bold / italic |

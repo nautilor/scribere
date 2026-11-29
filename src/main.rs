@@ -1115,7 +1115,7 @@ fn build_ui(app: &adw::Application) {
         .css_classes(["tonal-circle"])
         .valign(gtk::Align::Center)
         .build();
-    let list_head = gtk::Box::builder().spacing(8).margin_top(16).margin_start(12).margin_end(12).build();
+    let list_head = gtk::Box::builder().spacing(8).margin_top(16).margin_bottom(10).margin_start(12).margin_end(12).build();
     list_head.append(&nav_toggle);
     list_head.append(&titles);
     list_head.append(&new_btn);
@@ -1124,12 +1124,12 @@ fn build_ui(app: &adw::Application) {
 
     search.set_margin_start(12);
     search.set_margin_end(12);
-    search.set_margin_top(12);
-    search.set_margin_bottom(4);
+    search.set_margin_top(2);
+    search.set_margin_bottom(10);
 
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).css_classes(["notes-list"]).build();
     list.set_margin_bottom(12);
-    let list_scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+    let list_scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).margin_top(6).build();
     let list_card = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(250).css_classes(["list-card"]).build();
     list_card.set_overflow(gtk::Overflow::Hidden);
     list_card.append(&list_handle);
@@ -1312,6 +1312,22 @@ fn build_ui(app: &adw::Application) {
             }
             let q = ui.search.text().to_lowercase();
             q.is_empty() || n.text.to_lowercase().contains(&q)
+        });
+    }
+    {
+        // a filter hidden in the settings shows up while it is used, then hides again
+        let focus = gtk::EventControllerFocus::new();
+        let ui2 = ui.clone();
+        let ui = ui.clone();
+        focus.connect_leave(move |_| {
+            if !ui.flag("search") && ui.search.text().is_empty() {
+                ui.search.set_visible(false);
+            }
+        });
+        search.add_controller(focus);
+        let ui = ui2;
+        search.connect_stop_search(move |_| {
+            ui.view.grab_focus();
         });
     }
     {
@@ -1532,9 +1548,15 @@ fn build_ui(app: &adw::Application) {
     }
     {
         let ui = ui.clone();
-        add_action("find", "<Control>f", Box::new(move || {
-            ui.search.grab_focus();
-        }));
+        add_action("find", "<Control>f", Box::new(move || ui.focus_search()));
+    }
+    {
+        let ui = ui.clone();
+        add_action("move-lines-up", "<Control>Up", Box::new(move || ui.move_lines(false)));
+    }
+    {
+        let ui = ui.clone();
+        add_action("move-lines-down", "<Control>Down", Box::new(move || ui.move_lines(true)));
     }
     {
         let ui = ui.clone();

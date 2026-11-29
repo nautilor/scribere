@@ -66,9 +66,7 @@ impl Ui {
         cmd(crate::MDI_FULLSCREEN, "view-fullscreen-symbolic", "Toggle distraction free mode", &crate::keys::hint("focus-mode"), Rc::new(|ui| ui.set_focus_mode(!ui.focus_mode.get())));
         cmd(crate::MDI_ARROW_LEFT, "go-previous-symbolic", "Go back", &crate::keys::hint("nav-back"), Rc::new(|ui| ui.nav(-1)));
         cmd(crate::MDI_ARROW_RIGHT, "go-next-symbolic", "Go forward", &crate::keys::hint("nav-forward"), Rc::new(|ui| ui.nav(1)));
-        cmd('\u{F0349}', "edit-find-symbolic", "Search notes", &crate::keys::hint("find"), Rc::new(|ui| {
-            ui.search.grab_focus();
-        }));
+        cmd('\u{F0349}', "edit-find-symbolic", "Search notes", &crate::keys::hint("find"), Rc::new(|ui| ui.focus_search()));
         cmd('\u{F06B8}', "view-list-symbolic", "Show all notes", "", Rc::new(|ui| ui.set_workspace(None)));
         cmd('\u{F0493}', "preferences-system-symbolic", "Open settings", &crate::keys::hint("settings"), Rc::new(|ui| ui.open_settings()));
         cmd(crate::MDI_PLUS, "list-add-symbolic", "New workspace", "", Rc::new(|ui| ui.open_workspace_dialog(None)));

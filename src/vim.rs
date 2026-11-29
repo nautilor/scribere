@@ -204,12 +204,17 @@ impl Ui {
         }
         let mode = self.vim.borrow().mode;
         self.vim_label.set_visible(true);
-        self.vim_label.set_text(match mode {
-            Mode::Normal => "NORMAL",
-            Mode::Insert => "INSERT",
-            Mode::Visual => "VISUAL",
-            Mode::VisualLine => "V-LINE",
-        });
+        let (text, class) = match mode {
+            Mode::Normal => ("NORMAL", "vim-normal"),
+            Mode::Insert => ("INSERT", "vim-insert"),
+            Mode::Visual => ("VISUAL", "vim-visual"),
+            Mode::VisualLine => ("V-LINE", "vim-vline"),
+        };
+        self.vim_label.set_text(text);
+        for c in ["vim-normal", "vim-insert", "vim-visual", "vim-vline"] {
+            self.vim_label.remove_css_class(c);
+        }
+        self.vim_label.add_css_class(class);
         // block-ish cursor outside insert mode
         self.view.set_overwrite(mode != Mode::Insert);
     }
@@ -281,10 +286,20 @@ impl Ui {
             }
             return false; // let application shortcuts through
         }
+        if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && mode == Mode::Normal && self.vim_idle() && self.toggle_task_at_cursor() {
+            return true;
+        }
         let ch = match key {
             gdk::Key::Return | gdk::Key::KP_Enter => 'j',
             gdk::Key::BackSpace => 'h',
             gdk::Key::Delete => 'x',
+            // arrows act like hjkl: left to GTK they would collapse a visual selection
+            gdk::Key::Left | gdk::Key::KP_Left => 'h',
+            gdk::Key::Right | gdk::Key::KP_Right => 'l',
+            gdk::Key::Up | gdk::Key::KP_Up => 'k',
+            gdk::Key::Down | gdk::Key::KP_Down => 'j',
+            gdk::Key::Home | gdk::Key::KP_Home => '0',
+            gdk::Key::End | gdk::Key::KP_End => '$',
             gdk::Key::Tab | gdk::Key::ISO_Left_Tab => return true,
             _ => match key.to_unicode() {
                 Some(c) if !c.is_control() => c,
@@ -293,6 +308,110 @@ impl Ui {
         };
         self.vim_feed(ch);
         true
+    }
+
+    /// No operator, count or two-key sequence is pending.
+    fn vim_idle(&self) -> bool {
+        let v = self.vim.borrow();
+        v.op.is_none() && !v.g && v.awaiting.is_none() && v.obj.is_none() && v.count.is_empty()
+    }
+
+    /// Flip the `[ ]` / `[x]` of the task on the cursor line. False when the line is not a task.
+    fn toggle_task_at_cursor(self: &Rc<Self>) -> bool {
+        let t = self.vtext();
+        let pos = self.vpos();
+        let (s, e) = (ls(&t, pos), le(&t, pos));
+        let line = &t[s..e];
+        let mut k = line.iter().position(|c| !matches!(c, ' ' | '\t')).unwrap_or(line.len());
+        // bullet (`-`, `*`, `+`) or number (`1.` / `1)`)
+        match line.get(k) {
+            Some('-' | '*' | '+') => k += 1,
+            Some(c) if c.is_ascii_digit() => {
+                while line.get(k).is_some_and(char::is_ascii_digit) {
+                    k += 1;
+                }
+                if !matches!(line.get(k), Some('.' | ')')) {
+                    return false;
+                }
+                k += 1;
+            }
+            _ => return false,
+        }
+        if line.get(k) != Some(&' ') || line.get(k + 1) != Some(&'[') || line.get(k + 3) != Some(&']') {
+            return false;
+        }
+        let new = match line.get(k + 2) {
+            Some(' ') => "x",
+            Some('x' | 'X') => " ",
+            _ => return false,
+        };
+        let at = (s + k + 2) as i32;
+        self.replace_range(at, at + 1, new);
+        self.vset(pos);
+        true
+    }
+
+    /// Move the selected lines (or the cursor line) one line up / down. In V-LINE the selection follows.
+    pub fn move_lines(self: &Rc<Self>, down: bool) {
+        if self.mode.get() == crate::chrome::ViewMode::Preview {
+            return;
+        }
+        let t = self.vtext();
+        let (mode, anchor, vcur) = {
+            let v = self.vim.borrow();
+            (v.mode, v.anchor, v.vcur)
+        };
+        let visual = self.vim_on.get() && matches!(mode, Mode::Visual | Mode::VisualLine);
+        let sel = self.buffer.selection_bounds().map(|(a, b)| (a.offset() as usize, b.offset() as usize, self.buffer.iter_at_mark(&self.buffer.get_insert()).offset() as usize));
+        let (lo, hi) = if visual {
+            (anchor.min(vcur), anchor.max(vcur))
+        } else if let Some((a, b, _)) = sel {
+            // a selection ending right after a newline does not include the next line
+            (a, if b > a && t.get(b - 1) == Some(&'\n') { b - 1 } else { b })
+        } else {
+            let p = self.vpos();
+            (p, p)
+        };
+        let (l0, l1) = (line_no(&t, lo), line_no(&t, hi));
+        let last = last_line(&t);
+        if (down && l1 >= last) || (!down && l0 == 0) {
+            return;
+        }
+        // rewrite only the lines involved: [first, last] of block + the neighbour it swaps with
+        let (first, end) = if down { (l0, l1 + 1) } else { (l0 - 1, l1) };
+        let start = line_start_of(&t, first);
+        let stop = le(&t, line_start_of(&t, end));
+        let lines: Vec<String> = t[start..stop].split(|c| *c == '\n').map(|l| l.iter().collect()).collect();
+        let n = lines.len();
+        let (moved, neighbour) = if down { (&lines[..n - 1], &lines[n - 1]) } else { (&lines[1..], &lines[0]) };
+        let mut out: Vec<&str> = Vec::with_capacity(n);
+        if down {
+            out.push(neighbour);
+            out.extend(moved.iter().map(String::as_str));
+        } else {
+            out.extend(moved.iter().map(String::as_str));
+            out.push(neighbour);
+        }
+        let new_text = out.join("\n");
+        let shift = (neighbour.chars().count() + 1) as isize * if down { 1 } else { -1 };
+        let mv = |o: usize| (o as isize + shift).max(0) as usize;
+        let cursor = self.vpos();
+        self.replace_range(start as i32, stop as i32, &new_text);
+        if visual {
+            {
+                let mut v = self.vim.borrow_mut();
+                v.anchor = mv(anchor);
+                v.vcur = mv(vcur);
+            }
+            let t2 = self.vtext();
+            let v = self.vim.borrow();
+            self.show_selection(&v, &t2);
+        } else if let Some((a, b, c)) = sel {
+            let (ia, ib) = if c == b { (a, b) } else { (b, a) };
+            self.buffer.select_range(&self.buffer.iter_at_offset(mv(ib) as i32), &self.buffer.iter_at_offset(mv(ia) as i32));
+        } else {
+            self.vset(mv(cursor));
+        }
     }
 
     /// Feed one typed character to the vim state machine (also used by tests).

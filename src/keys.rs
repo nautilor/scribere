@@ -14,6 +14,8 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("mode-split", "Side by side mode", "<Control>p"),
     ("live-preview", "Hide markup while editing", "<Control><Shift>e"),
     ("focus-mode", "Distraction free", "<Control><Shift>d"),
+    ("move-lines-up", "Move selected lines up", "<Control>Up"),
+    ("move-lines-down", "Move selected lines down", "<Control>Down"),
     ("nav-back", "Back", "<Alt>Left"),
     ("nav-forward", "Forward", "<Alt>Right"),
 ];
