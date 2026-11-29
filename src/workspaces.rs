@@ -60,6 +60,12 @@ pub fn css(list: &[Workspace]) -> String {
     for (i, c) in COLORS.iter().enumerate() {
         out.push_str(&format!("button.swatch.sw-{i} {{ background: {c}; }}\n"));
     }
+    for (i, c) in COLORS.iter().enumerate() {
+        out.push_str(&format!(
+            ".tag-chip.tagc-{i} {{ background: alpha({c}, 0.22); color: {c}; }}\n\
+             .tag-chip.tagc-{i}:hover {{ background: alpha({c}, 0.36); }}\n"
+        ));
+    }
     for w in list {
         let (id, c, on) = (&w.id, &w.color, on_color(&w.color));
         out.push_str(&format!(
@@ -226,9 +232,193 @@ impl Ui {
         pop.set_child(Some(&col));
     }
 
+    /// Colour index (into `COLORS`) of a tag.
+    pub fn tag_color_index(&self, tag: &str) -> usize {
+        let defs = self.tag_defs.borrow();
+        match defs.iter().find(|d| d.name == tag).and_then(|d| COLORS.iter().position(|c| c.eq_ignore_ascii_case(&d.color))) {
+            Some(i) => i,
+            None => tag.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) as usize % COLORS.len(),
+        }
+    }
+
+    /// A coloured tag chip (as a button).
+    pub fn tag_chip(&self, label: &str, tag: &str, row: bool) -> gtk::Button {
+        let scoped = self.tag_defs.borrow().iter().find(|d| d.name == tag).and_then(|d| d.workspace.clone());
+        let b = gtk::Button::builder().label(label).css_classes(["tag-chip", &format!("tagc-{}", self.tag_color_index(tag))]).build();
+        if row {
+            b.add_css_class("tag-chip-row");
+        }
+        if let Some(ws) = scoped.and_then(|id| self.workspaces.borrow().iter().find(|w| w.id == id).map(|w| w.name.clone())) {
+            b.set_tooltip_text(Some(&format!("Tag of workspace {ws}")));
+        }
+        b
+    }
+
+    /// Tags offered for the open note: global ones, ones of its workspace, and any in use.
+    fn tags_for_current(&self) -> Vec<String> {
+        let ws = self.current.borrow().as_ref().and_then(|id| self.notes.borrow().iter().find(|n| &n.id == id).and_then(|n| n.workspace.clone()));
+        let defs = self.tag_defs.borrow();
+        let scoped_elsewhere = |t: &str| defs.iter().any(|d| d.name == t && d.workspace.is_some() && d.workspace != ws);
+        let mut seen: Vec<String> = Vec::new();
+        for d in defs.iter() {
+            if (d.workspace.is_none() || d.workspace == ws) && !seen.contains(&d.name) {
+                seen.push(d.name.clone());
+            }
+        }
+        for n in self.notes.borrow().iter() {
+            for t in &n.tags {
+                if !seen.contains(t) && !scoped_elsewhere(t) {
+                    seen.push(t.clone());
+                }
+            }
+        }
+        seen.sort();
+        seen
+    }
+
+    /// Add (`add`) or remove a tag on the open note. New tags use the colour and scope chosen
+    /// in the popover.
+    pub fn edit_tag(self: &Rc<Self>, tag: &str, add: bool) {
+        let tag = store::clean_tag(tag);
+        let Some(id) = self.current.borrow().clone() else { return };
+        if tag.is_empty() {
+            return;
+        }
+        let ws = self.notes.borrow().iter().find(|n| n.id == id).and_then(|n| n.workspace.clone());
+        if add && !self.tag_defs.borrow().iter().any(|d| d.name == tag) {
+            let color = COLORS[self.tag_color.get() % COLORS.len()].to_string();
+            let workspace = if self.tag_scoped.get() { ws } else { None };
+            self.tag_defs.borrow_mut().push(store::TagDef { name: tag.clone(), color, workspace });
+            store::save_tag_defs(&self.tag_defs.borrow());
+        }
+        {
+            let mut notes = self.notes.borrow_mut();
+            let Some(n) = notes.iter_mut().find(|n| n.id == id) else { return };
+            if add && !n.tags.contains(&tag) {
+                n.tags.push(tag.clone());
+            } else if !add {
+                n.tags.retain(|t| *t != tag);
+            }
+            store::save_assignments(&notes);
+        }
+        self.refresh_list();
+    }
+
+    /// Change the colour of a tag everywhere.
+    pub fn recolor_tag(self: &Rc<Self>, tag: &str, idx: usize) {
+        let color = COLORS[idx % COLORS.len()].to_string();
+        {
+            let mut defs = self.tag_defs.borrow_mut();
+            match defs.iter_mut().find(|d| d.name == tag) {
+                Some(d) => d.color = color,
+                None => defs.push(store::TagDef { name: tag.to_string(), color, workspace: None }),
+            }
+            store::save_tag_defs(&defs);
+        }
+        self.refresh_list();
+    }
+
+    /// Show only the notes with this tag (the search box understands `#tag`).
+    pub fn filter_by_tag(self: &Rc<Self>, tag: &str) {
+        self.search.set_visible(true);
+        self.search.set_text(&format!("#{tag}"));
+        self.search.grab_focus();
+        self.search.set_position(-1);
+    }
+
+    /// Fill the tags popover: tags of the open note (click to remove), an entry with a colour and
+    /// scope for a new tag, and the tags available to this note (click to add).
+    pub fn fill_tags_popover(self: &Rc<Self>, pop: &gtk::Popover) {
+        let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).width_request(280).build();
+        let (current, ws) = {
+            let notes = self.notes.borrow();
+            let n = self.current.borrow().as_ref().and_then(|id| notes.iter().find(|n| &n.id == id).cloned());
+            (n.as_ref().map(|n| n.tags.clone()).unwrap_or_default(), n.and_then(|n| n.workspace))
+        };
+        let flow = || gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).max_children_per_line(6).row_spacing(4).column_spacing(4).build();
+        let refill = |ui: &Rc<Ui>, pop: &gtk::Popover| {
+            let (ui, pop) = (ui.clone(), pop.clone());
+            // rebuilding from inside a click handler: defer
+            glib::idle_add_local_once(move || ui.fill_tags_popover(&pop));
+        };
+        if !current.is_empty() {
+            let f = flow();
+            for t in &current {
+                let b = self.tag_chip(&format!("{t}  \u{2715}"), t, false);
+                let (ui, pop, t) = (self.clone(), pop.clone(), t.clone());
+                b.connect_clicked(move |_| {
+                    ui.edit_tag(&t, false);
+                    refill(&ui, &pop);
+                });
+                f.append(&b);
+            }
+            col.append(&f);
+        }
+
+        // new tag: name, colour, scope
+        let entry = gtk::Entry::builder().placeholder_text("New tag, press Enter").css_classes(["m3-field"]).build();
+        let swatches = gtk::Box::builder().spacing(6).build();
+        let mut group: Option<gtk::ToggleButton> = None;
+        for i in 0..COLORS.len() {
+            let sw = gtk::ToggleButton::builder().css_classes(["swatch", &format!("sw-{i}")]).active(i == self.tag_color.get()).build();
+            match &group {
+                Some(g) => sw.set_group(Some(g)),
+                None => group = Some(sw.clone()),
+            }
+            let ui = self.clone();
+            sw.connect_toggled(move |b| {
+                if b.is_active() {
+                    ui.tag_color.set(i);
+                }
+            });
+            swatches.append(&sw);
+        }
+        let scoped = gtk::CheckButton::builder().label("Only for this workspace").active(self.tag_scoped.get() && ws.is_some()).visible(ws.is_some()).build();
+        {
+            let ui = self.clone();
+            scoped.connect_toggled(move |c| ui.tag_scoped.set(c.is_active()));
+        }
+        {
+            let (ui, pop) = (self.clone(), pop.clone());
+            entry.connect_activate(move |e| {
+                ui.edit_tag(&e.text(), true);
+                refill(&ui, &pop);
+            });
+        }
+        col.append(&entry);
+        col.append(&swatches);
+        col.append(&scoped);
+
+        let others: Vec<String> = self.tags_for_current().into_iter().filter(|t| !current.contains(t)).collect();
+        if !others.is_empty() {
+            col.append(&gtk::Label::builder().label("Existing tags (click to add)").xalign(0.0).css_classes(["dim-label"]).build());
+            let f = flow();
+            for t in &others {
+                let b = self.tag_chip(&format!("+ {t}"), t, false);
+                let (ui, pop, t) = (self.clone(), pop.clone(), t.clone());
+                b.connect_clicked(move |_| {
+                    ui.edit_tag(&t, true);
+                    refill(&ui, &pop);
+                });
+                f.append(&b);
+            }
+            col.append(&f);
+        }
+        pop.set_child(Some(&col));
+        entry.grab_focus();
+    }
+
     pub fn delete_workspace(self: &Rc<Self>, id: &str) {
         self.workspaces.borrow_mut().retain(|w| w.id != id);
         store::save_workspaces(&self.workspaces.borrow());
+        {
+            // tags that belonged to the workspace stay, as global tags
+            let mut defs = self.tag_defs.borrow_mut();
+            for d in defs.iter_mut().filter(|d| d.workspace.as_deref() == Some(id)) {
+                d.workspace = None;
+            }
+            store::save_tag_defs(&defs);
+        }
         {
             let mut notes = self.notes.borrow_mut();
             for n in notes.iter_mut().filter(|n| n.workspace.as_deref() == Some(id)) {

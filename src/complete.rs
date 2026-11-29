@@ -2,7 +2,7 @@
 //! floating formatting toolbar shown on text selection.
 
 use crate::emoji::EMOJI;
-use crate::{format, icon, Ui};
+use crate::{format, icon, images, Ui};
 use adw::prelude::*;
 use gtk::{gdk, glib, pango};
 use std::{rc::Rc, time::Duration};
@@ -12,6 +12,7 @@ pub enum Kind {
     Slash,
     Emoji,
     Note,
+    Image,
 }
 
 #[derive(Clone)]
@@ -50,7 +51,9 @@ fn slash_items() -> Vec<Item> {
         item("Code block", "```", "```\n\n```", 4),
         item("Divider", "---", "---\n", 0),
         item("Table", "| |", "| Column | Column |\n| ------ | ------ |\n|        |        |\n", 0),
-        item("Image", "![]()", "![](url)", 4),
+        item("Image", "![]()", "![]()", 1),
+        item("Math block (LaTeX)", "$$", "$$\n\n$$", 3),
+        item("Inline math (LaTeX)", "$", "$$", 1),
         item("Note link", "[[ ]]", "[[]]", 2),
         item("Alert: Note", "[!NOTE]", "> [!NOTE]\n> ", 0),
         item("Alert: Tip", "[!TIP]", "> [!TIP]\n> ", 0),
@@ -101,6 +104,14 @@ impl Ui {
         };
         let found: Option<(Kind, i32, String)> = slash
         .or_else(|| {
+            // ![alt](image path
+            let a = prefix.rfind("![")?;
+            let b = a + prefix[a..].find("](")? + 2;
+            let q = &prefix[b..];
+            (!q.contains(')') && q.chars().count() <= 60)
+                .then(|| (Kind::Image, here - q.chars().count() as i32, q.to_lowercase()))
+        })
+        .or_else(|| {
             // [[note link
             let a = prefix.rfind("[[")?;
             let q = &prefix[a + 2..];
@@ -145,6 +156,19 @@ impl Ui {
                 v.into_iter()
                     .take(8)
                     .map(|(n, e)| Item { label: format!("{e}  {n}"), hint: String::new(), text: e.to_string(), back: 0, swallow: "" })
+                    .collect()
+            }
+            Kind::Image => {
+                let ql = q.trim_start_matches("images/").to_lowercase();
+                images::list()
+                    .into_iter()
+                    .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+                    .filter(|n| ql.is_empty() || n.to_lowercase().contains(&ql))
+                    .take(8)
+                    .map(|n| {
+                        let enc = glib::uri_escape_string(&n, None::<&str>, true);
+                        Item { label: n, hint: "image".into(), text: format!("images/{enc})"), back: 0, swallow: ")" }
+                    })
                     .collect()
             }
             Kind::Note => {

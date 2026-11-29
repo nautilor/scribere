@@ -204,6 +204,20 @@ textview.preview-text, textview.preview-text text { background: transparent; col
 textview.preview-text { font-size: 16px; }
 textview.note-text, textview.note-text text { background: transparent; color: @m3_on_surface; }
 textview.note-text { font-size: 16px; }
+.md-table {
+  border: 1px solid alpha(@m3_outline, 0.5);
+  border-radius: 10px;
+  margin: 4px 0;
+}
+.md-cell { padding: 10px 18px; border-right: 1px solid alpha(@m3_outline, 0.4); border-bottom: 1px solid alpha(@m3_outline, 0.4); }
+.md-cell.md-last-col { border-right: none; }
+.md-cell.md-last-row { border-bottom: none; }
+.md-cell.md-th { background: @m3_container_highest; font-weight: 700; }
+.md-cell.md-td { background: @m3_container_high; }
+.md-cell link { color: @m3_accent_text; }
+.math-label { font-size: 16px; font-style: italic; color: @m3_on_surface; }
+.math-label.math-display { font-size: 20px; }
+.md-image { border-radius: 8px; }
 .m3-check { padding: 0; margin: 0; min-width: 0; min-height: 0; }
 .m3-check check {
   min-width: 14px;
@@ -444,6 +458,10 @@ menubutton.ws-pill > button {
   transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 200ms cubic-bezier(0.2, 0, 0, 1);
 }
 menubutton.ws-pill > button:hover { border-radius: 10px; }
+.tag-chip { font-size: 12px; font-weight: 600; padding: 2px 10px; min-height: 0; border-radius: 12px; background: @m3_container_high; color: @m3_on_surface; border: none; box-shadow: none; }
+.tag-chip:hover { background: @m3_container_highest; }
+.image-unused { color: @warning_color; }
+.tag-chip-row { font-size: 11px; padding: 1px 8px; color: @m3_accent_text; }
 .ws-tag { font-size: 11px; font-weight: 700; padding: 1px 9px; border-radius: 10px; background: @m3_container_high; }
 .note-row-time { color: @m3_accent_text; }
 .note-row-tasks { font-size: 12px; font-weight: 600; color: @m3_on_surface_variant; }

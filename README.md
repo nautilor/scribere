@@ -17,6 +17,11 @@ Notes are plain `.md` files, so they are yours: no database, no lock-in, easy to
   checkboxes** for task lists.
 - **View modes**: edit, side by side, or preview only, with a rendered preview (tables, GitHub alerts such as
   `> [!NOTE]`, colour swatches for `` `#ff8800` ``, `<mark>` highlights).
+- **Images**: `![alt](path)` shows the picture under the line (absolute, `~/`, or relative to the notes folder);
+  drag image files onto the editor to copy them into `images/` and link them.
+- **Tables** render as real grids in the preview, and `$LaTeX$` / `$$LaTeX$$` math is rendered as Unicode
+  (Greek, operators, super/subscripts, `\frac`, `\sqrt`).
+- **Tags**: the `# tags` button adds tags to a note; type `#tag` in the note search to filter.
 - **Slash commands**: type `/` on an empty line for headings, lists, tasks, code blocks, tables, alerts and more.
 - **Floating toolbar** when you select text, `Aa` formatting menu, list continuation on Enter.
 - **Emoji**: type `:rocket` and pick from the list.

@@ -15,6 +15,7 @@ pub struct Note {
     pub text: String,
     pub modified: i64,
     pub workspace: Option<String>,
+    pub tags: Vec<String>,
 }
 
 pub fn dir() -> PathBuf {
@@ -73,7 +74,7 @@ fn derive(text: &str) -> (String, String) {
 impl Note {
     fn build(id: String, text: String, modified: i64) -> Note {
         let (title, snippet) = derive(&text);
-        Note { id, title, snippet, text, modified, workspace: None }
+        Note { id, title, snippet, text, modified, workspace: None, tags: Vec::new() }
     }
 
     pub fn set_text(&mut self, text: String) {
@@ -112,8 +113,10 @@ pub fn load_all() -> Vec<Note> {
         })
         .collect();
     let assigned = load_assignments();
+    let tags = load_tags();
     for n in notes.iter_mut() {
         n.workspace = assigned.get(&n.id).cloned();
+        n.tags = tags.get(&n.id).cloned().unwrap_or_default();
     }
     // Seed the welcome note on the very first run only; once the marker exists,
     // an empty folder means the user deleted everything on purpose.
@@ -234,6 +237,32 @@ pub fn save_assignments(notes: &[Note]) {
         .filter_map(|n| Some(format!("{}\t{}\n", n.id, n.workspace.as_ref()?)))
         .collect();
     let _ = fs::write(dir().join("assignments.tsv"), text);
+    save_tags(notes);
+}
+
+/// Tags are lowercase, without spaces or commas.
+pub fn clean_tag(raw: &str) -> String {
+    raw.trim().trim_start_matches('#').to_lowercase().split_whitespace().collect::<Vec<_>>().join("-").replace(',', "")
+}
+
+/// `tags.tsv`: `note-id<TAB>tag,tag`, only for notes that have tags.
+fn load_tags() -> std::collections::HashMap<String, Vec<String>> {
+    let text = fs::read_to_string(dir().join("tags.tsv")).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let (n, t) = l.split_once('\t')?;
+            Some((n.to_string(), t.split(',').map(clean_tag).filter(|t| !t.is_empty()).collect()))
+        })
+        .collect()
+}
+
+fn save_tags(notes: &[Note]) {
+    let text: String = notes
+        .iter()
+        .filter(|n| !n.tags.is_empty())
+        .map(|n| format!("{}\t{}\n", n.id, n.tags.join(",")))
+        .collect();
+    let _ = fs::write(dir().join("tags.tsv"), text);
 }
 
 // ---------- settings ----------
@@ -258,4 +287,32 @@ pub fn save_settings(pairs: &[(&str, String)]) {
     keys.sort();
     let text: String = keys.iter().map(|k| format!("{k}\t{}\n", all[k])).collect();
     let _ = fs::write(dir().join("settings.tsv"), text);
+}
+
+/// A tag's colour and scope. Tags without a definition are global and get a colour from their name.
+#[derive(Clone, Debug)]
+pub struct TagDef {
+    pub name: String,
+    pub color: String,
+    /// `Some(workspace id)`: only offered for notes of that workspace
+    pub workspace: Option<String>,
+}
+
+/// `tagdefs.tsv`: `name<TAB>#RRGGBB<TAB>workspace-id (or empty)`.
+pub fn load_tag_defs() -> Vec<TagDef> {
+    let text = fs::read_to_string(dir().join("tagdefs.tsv")).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let mut p = l.split('\t');
+            let name = clean_tag(p.next()?);
+            let color = p.next()?.to_string();
+            let workspace = p.next().filter(|w| !w.is_empty()).map(String::from);
+            (!name.is_empty()).then_some(TagDef { name, color, workspace })
+        })
+        .collect()
+}
+
+pub fn save_tag_defs(defs: &[TagDef]) {
+    let text: String = defs.iter().map(|d| format!("{}\t{}\t{}\n", d.name, d.color, d.workspace.as_deref().unwrap_or(""))).collect();
+    let _ = fs::write(dir().join("tagdefs.tsv"), text);
 }

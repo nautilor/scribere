@@ -101,6 +101,116 @@ fn class(c: char, big: bool) -> u8 {
     }
 }
 
+/// Range `[start, end)` of a text object: `kind` is `i` (inner) or `a` (around); `ch` is the
+/// object: `w` `W` words, brackets (either side, plus `b` `B`), quotes.
+fn object_range(t: &[char], i: usize, kind: char, ch: char) -> Option<(usize, usize)> {
+    if t.is_empty() {
+        return None;
+    }
+    let i = i.min(t.len() - 1);
+    match ch {
+        'w' | 'W' => {
+            let big = ch == 'W';
+            let c = class(t[i], big);
+            let (mut s, mut e) = (i, i + 1);
+            while s > 0 && class(t[s - 1], big) == c && t[s - 1] != '\n' {
+                s -= 1;
+            }
+            while e < t.len() && class(t[e], big) == c && t[e] != '\n' {
+                e += 1;
+            }
+            if kind == 'a' {
+                // include trailing (else leading) blanks
+                let mut e2 = e;
+                while e2 < t.len() && t[e2] == ' ' {
+                    e2 += 1;
+                }
+                if e2 > e {
+                    e = e2;
+                } else {
+                    while s > 0 && t[s - 1] == ' ' {
+                        s -= 1;
+                    }
+                }
+            }
+            Some((s, e))
+        }
+        '(' | ')' | 'b' | '{' | '}' | 'B' | '[' | ']' | '<' | '>' => {
+            let (open, close) = match ch {
+                '(' | ')' | 'b' => ('(', ')'),
+                '{' | '}' | 'B' => ('{', '}'),
+                '[' | ']' => ('[', ']'),
+                _ => ('<', '>'),
+            };
+            // enclosing open bracket (the cursor may sit on either bracket)
+            let mut depth = 0usize;
+            let mut o = None;
+            for j in (0..=i).rev() {
+                if t[j] == close && j != i {
+                    depth += 1;
+                } else if t[j] == open {
+                    if depth == 0 {
+                        o = Some(j);
+                        break;
+                    }
+                    depth -= 1;
+                }
+            }
+            let o = o?;
+            depth = 0;
+            let mut c = None;
+            for (j, &x) in t.iter().enumerate().skip(o + 1) {
+                if x == open {
+                    depth += 1;
+                } else if x == close {
+                    if depth == 0 {
+                        c = Some(j);
+                        break;
+                    }
+                    depth -= 1;
+                }
+            }
+            let c = c?;
+            if kind == 'a' {
+                return Some((o, c + 1));
+            }
+            let (mut s, mut e) = (o + 1, c);
+            // a block with the brackets on their own lines: take whole inner lines
+            if t.get(s) == Some(&'\n') {
+                let line_start = ls(t, c);
+                if t[line_start..c].iter().all(|x| x.is_whitespace()) && line_start > s {
+                    s += 1;
+                    e = line_start;
+                }
+            }
+            Some((s, e))
+        }
+        '"' | '\'' | '`' => {
+            let (line_s, line_e) = (ls(t, i), le(t, i));
+            let quotes: Vec<usize> = (line_s..line_e.min(t.len())).filter(|&j| t[j] == ch && (j == line_s || t[j - 1] != '\\')).collect();
+            let pair = quotes.chunks(2).find(|p| p.len() == 2 && p[1] >= i)?;
+            let (q1, q2) = (pair[0], pair[1]);
+            if kind == 'i' {
+                return Some((q1 + 1, q2));
+            }
+            let (mut s, mut e) = (q1, q2 + 1);
+            let mut e2 = e;
+            while e2 < line_e && t[e2] == ' ' {
+                e2 += 1;
+            }
+            if e2 > e {
+                e = e2;
+            } else {
+                while s > line_s && t[s - 1] == ' ' {
+                    s -= 1;
+                }
+            }
+            Some((s, e))
+        }
+        _ => None,
+    }
+}
+
 fn next_word(t: &[char], mut i: usize, big: bool) -> usize {
     let n = t.len();
     if i >= n {
@@ -661,35 +771,21 @@ impl Ui {
     }
 
     fn text_object(&self, v: &mut Vim, t: &[char], i: usize, kind: char, ch: char) {
-        if ch != 'w' || t.is_empty() {
+        let range = object_range(t, i, kind, ch);
+        let Some((s, mut e)) = range else {
             v.op = None;
             return;
-        }
-        let i = i.min(t.len() - 1);
-        let c = class(t[i], false);
-        let (mut s, mut e) = (i, i + 1);
-        while s > 0 && class(t[s - 1], false) == c && t[s - 1] != '\n' {
-            s -= 1;
-        }
-        while e < t.len() && class(t[e], false) == c && t[e] != '\n' {
-            e += 1;
-        }
-        if kind == 'a' {
-            // include trailing (else leading) blanks
-            let mut e2 = e;
-            while e2 < t.len() && t[e2] == ' ' {
-                e2 += 1;
-            }
-            if e2 > e {
-                e = e2;
-            } else {
-                while s > 0 && t[s - 1] == ' ' {
-                    s -= 1;
-                }
-            }
-        }
+        };
         if let Some(op) = v.op {
+            // `ci{` on a multi-line block keeps an empty line to type on
+            if op == 'c' && kind == 'i' && e > s && t[e - 1] == '\n' && matches!(ch, '{' | '}' | 'B' | '(' | ')' | 'b' | '[' | ']' | '<' | '>') {
+                e -= 1;
+            }
             self.operate(v, op, s, e, false);
+        } else if matches!(v.mode, Mode::Visual | Mode::VisualLine) && e > s {
+            v.anchor = s;
+            v.vcur = e - 1;
+            self.show_selection(v, t);
         }
     }
 
@@ -766,7 +862,7 @@ impl Ui {
             v.count.clear();
             return;
         }
-        if v.op.is_some() && matches!(ch, 'i' | 'a') {
+        if (v.op.is_some() || visual) && matches!(ch, 'i' | 'a') {
             v.obj = Some(ch);
             return;
         }
@@ -1022,19 +1118,16 @@ impl Ui {
 
     /// (Re)paint the highlight of every match of the active search.
     pub fn refresh_search_tags(&self) {
-        let (s, e) = self.buffer.bounds();
-        self.buffer.remove_tag_by_name("searchmatch", &s, &e);
         let (pat, whole, active) = {
             let f = self.find.borrow();
             (f.pattern.clone(), f.whole, f.active)
         };
-        if !active || pat.is_empty() {
-            return;
+        let mut ranges = Vec::new();
+        if active && !pat.is_empty() {
+            let t = self.vtext();
+            ranges = find_all(&t, &pat, whole).into_iter().map(|(a, b)| (a as i32, b as i32)).collect();
         }
-        let t = self.vtext();
-        for (a, b) in find_all(&t, &pat, whole) {
-            self.buffer.apply_tag_by_name("searchmatch", &self.buffer.iter_at_offset(a as i32), &self.buffer.iter_at_offset(b as i32));
-        }
+        crate::markdown::sync_tag(&self.buffer, "searchmatch", ranges);
     }
 
     /// Called after every restyle (which wipes all tags).
@@ -1145,5 +1238,39 @@ impl Ui {
         let t = self.vtext();
         self.vset(clamp_normal(&t, origin));
         self.view.grab_focus();
+    }
+}
+
+#[cfg(test)]
+mod object_tests {
+    use super::object_range;
+
+    fn pick(src: &str, at: usize, kind: char, ch: char) -> Option<String> {
+        let t: Vec<char> = src.chars().collect();
+        object_range(&t, at, kind, ch).map(|(s, e)| t[s..e].iter().collect())
+    }
+
+    #[test]
+    fn brackets() {
+        assert_eq!(pick("f(a, (b), c)", 3, 'i', '(').as_deref(), Some("a, (b), c"));
+        assert_eq!(pick("f(a, (b), c)", 7, 'i', '(').as_deref(), Some("b"));
+        assert_eq!(pick("f(a, (b), c)", 1, 'a', 'b').as_deref(), Some("(a, (b), c)"));
+        assert_eq!(pick("f(a, (b), c)", 11, 'i', ')').as_deref(), Some("a, (b), c"));
+        assert_eq!(pick("x [1, 2] y", 4, 'i', '[').as_deref(), Some("1, 2"));
+        assert_eq!(pick("no brackets", 3, 'i', '(').as_deref(), None);
+    }
+
+    #[test]
+    fn multiline_block() {
+        let src = "fn x() {\n    a;\n    b;\n}\n";
+        assert_eq!(pick(src, 14, 'i', '{').as_deref(), Some("    a;\n    b;\n"));
+        assert_eq!(pick(src, 14, 'a', 'B').as_deref(), Some("{\n    a;\n    b;\n}"));
+    }
+
+    #[test]
+    fn quotes() {
+        assert_eq!(pick("say \"hi there\" now", 7, 'i', '"').as_deref(), Some("hi there"));
+        assert_eq!(pick("say \"hi there\" now", 7, 'a', '"').as_deref(), Some("\"hi there\" "));
+        assert_eq!(pick("say \"hi\" 'x'", 0, 'i', '"').as_deref(), Some("hi"));
     }
 }

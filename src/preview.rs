@@ -3,7 +3,7 @@
 //! GitHub alerts, highlighted code, colour swatches, `[[note links]]`).
 
 use crate::markdown::{code_state_for, highlight_code};
-use gtk::{gdk, glib, pango, prelude::*};
+use gtk::{gdk, gio, glib, pango, prelude::*};
 use pulldown_cmark::{Alignment, BlockQuoteKind, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::{cell::RefCell, rc::Rc};
 
@@ -19,6 +19,8 @@ pub struct PreviewLink {
 }
 
 const PLACEHOLDER: char = '\u{E000}';
+const IMG_PH: char = '\u{E001}';
+const TABLE_PH: char = '\u{E002}';
 const ALERTS: [&str; 5] = ["note", "tip", "important", "warning", "caution"];
 
 pub fn setup(buf: &gtk::TextBuffer) {
@@ -42,8 +44,8 @@ pub fn setup(buf: &gtk::TextBuffer) {
     mk("mark", &[]);
     mk("code", &[mono(), ("scale", f(0.92))]);
     mk("codeblock", &[mono(), ("scale", f(0.92)), ("left-margin", i(16)), ("right-margin", i(16)), ("pixels-below-lines", i(2))]);
-    mk("table", &[mono(), ("scale", f(0.92)), ("left-margin", i(16)), ("right-margin", i(16)), ("pixels-below-lines", i(2))]);
-    mk("table-head", &[("weight", i(700))]);
+    mk("math", &[("style", pango::Style::Italic.to_value())]);
+    mk("math-block", &[("style", pango::Style::Italic.to_value()), ("scale", f(1.15)), ("left-margin", i(24)), ("pixels-below-lines", i(10))]);
     mk("syn-comment", &[("style", pango::Style::Italic.to_value())]);
     for n in ["syn-keyword", "syn-string", "syn-number", "syn-function", "syn-type"] {
         mk(n, &[]);
@@ -81,7 +83,7 @@ pub fn apply_theme(view: &gtk::TextView) {
     set("mark", "background-rgba", "m3_mark_bg");
     set("code", "foreground-rgba", "m3_on_tertiary_container");
     set("code", "background-rgba", "m3_tertiary_container");
-    for n in ["codeblock", "table"] {
+    for n in ["codeblock"] {
         set(n, "foreground-rgba", "m3_on_surface");
         set(n, "paragraph-background-rgba", "m3_container_high");
     }
@@ -94,11 +96,53 @@ pub fn apply_theme(view: &gtk::TextView) {
     }
 }
 
+/// Cells hold Pango markup. The first row is the header.
 struct TableState {
     aligns: Vec<Alignment>,
     rows: Vec<Vec<String>>,
     row: Vec<String>,
     cell: String,
+}
+
+fn esc(s: &str) -> String {
+    glib::markup_escape_text(s).to_string()
+}
+
+fn build_table(t: &TableState) -> gtk::Grid {
+    let grid = gtk::Grid::builder().css_classes(["md-table"]).halign(gtk::Align::Start).overflow(gtk::Overflow::Hidden).build();
+    let cols = t.rows.iter().map(|r| r.len()).max().unwrap_or(0);
+    for (ri, row) in t.rows.iter().enumerate() {
+        for c in 0..cols {
+            let align = t.aligns.get(c).copied().unwrap_or(Alignment::None);
+            let xalign = match align {
+                Alignment::Right => 1.0,
+                Alignment::Center => 0.5,
+                Alignment::Left => 0.0,
+                Alignment::None if ri == 0 => 0.5,
+                Alignment::None => 0.0,
+            };
+            let label = gtk::Label::builder()
+                .use_markup(true)
+                .label(row.get(c).map_or("", |s| s.as_str()))
+                .xalign(xalign)
+                .hexpand(true)
+                .selectable(true)
+                .css_classes(["md-cell", if ri == 0 { "md-th" } else { "md-td" }])
+                .build();
+            if c + 1 == cols {
+                label.add_css_class("md-last-col");
+            }
+            if ri + 1 == t.rows.len() {
+                label.add_css_class("md-last-row");
+            }
+            label.connect_activate_link(|_, uri| {
+                let _ = gio::AppInfo::launch_default_for_uri(uri, gio::AppLaunchContext::NONE);
+                glib::Propagation::Stop
+            });
+            grid.attach(&label, c as i32, ri as i32, 1, 1);
+        }
+    }
+    grid
 }
 
 fn kind_name(k: BlockQuoteKind) -> (&'static str, &'static str) {
@@ -108,15 +152,6 @@ fn kind_name(k: BlockQuoteKind) -> (&'static str, &'static str) {
         BlockQuoteKind::Important => ("important", "Important"),
         BlockQuoteKind::Warning => ("warning", "Warning"),
         BlockQuoteKind::Caution => ("caution", "Caution"),
-    }
-}
-
-fn pad(s: &str, w: usize, a: Alignment) -> String {
-    let gap = w.saturating_sub(s.chars().count());
-    match a {
-        Alignment::Right => format!("{}{s}", " ".repeat(gap)),
-        Alignment::Center => format!("{}{s}{}", " ".repeat(gap / 2), " ".repeat(gap - gap / 2)),
-        _ => format!("{s}{}", " ".repeat(gap)),
     }
 }
 
@@ -139,14 +174,69 @@ pub fn render(view: &gtk::TextView, text: &str, on_toggle: Rc<dyn Fn(i32, bool)>
     let mut code_state: Option<(syntect::parsing::ParseState, syntect::parsing::ScopeStack)> = None;
     let mut code_start = 0usize;
     let mut table: Option<TableState> = None;
+    let mut done_tables: Vec<(usize, TableState)> = Vec::new();
+    let mut images: Vec<(usize, std::path::PathBuf)> = Vec::new();
+    let mut image_active = false;
     let mut link_stack: Vec<(usize, String)> = Vec::new();
     let mut heading_start = 0usize;
     let mut para_start = 0usize;
     let mut mark_start: Option<usize> = None;
 
-    let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES | Options::ENABLE_GFM;
+    let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES | Options::ENABLE_GFM | Options::ENABLE_MATH;
     for (event, r) in Parser::new_ext(text, opts).into_offset_iter() {
+        match &event {
+            Event::Start(Tag::Image { dest_url, .. }) if table.is_none() => {
+                if let Some(path) = crate::images::resolve(dest_url) {
+                    images.push((out.len(), path));
+                    out.push(IMG_PH);
+                    image_active = true;
+                    continue;
+                }
+            }
+            Event::End(TagEnd::Image) if image_active => {
+                image_active = false;
+                continue;
+            }
+            _ if image_active => continue,
+            _ => {}
+        }
+        if let Some(tb) = table.as_mut() {
+            let piece = match &event {
+                Event::Text(t) => Some(esc(t)),
+                Event::Code(t) => Some(format!("<tt>{}</tt>", esc(t))),
+                Event::InlineMath(t) => Some(esc(&crate::math::render(t))),
+                Event::Start(Tag::Strong) => Some("<b>".into()),
+                Event::End(TagEnd::Strong) => Some("</b>".into()),
+                Event::Start(Tag::Emphasis) => Some("<i>".into()),
+                Event::End(TagEnd::Emphasis) => Some("</i>".into()),
+                Event::Start(Tag::Strikethrough) => Some("<s>".into()),
+                Event::End(TagEnd::Strikethrough) => Some("</s>".into()),
+                Event::Start(Tag::Link { dest_url, .. }) => Some(format!("<a href=\"{}\">", esc(dest_url))),
+                Event::End(TagEnd::Link) => Some("</a>".into()),
+                Event::SoftBreak => Some(" ".into()),
+                Event::HardBreak => Some("\n".into()),
+                _ => None,
+            };
+            if let Some(piece) = piece {
+                tb.cell.push_str(&piece);
+                continue;
+            }
+        }
         match event {
+            Event::InlineMath(t) => {
+                let s = out.len();
+                out.push_str(&crate::math::render(&t));
+                tags.push(("math".into(), s, out.len()));
+            }
+            Event::DisplayMath(t) => {
+                if !out.is_empty() && !out.ends_with('\n') {
+                    out.push('\n');
+                }
+                let s = out.len();
+                out.push_str(&crate::math::render(&t));
+                out.push('\n');
+                tags.push(("math-block".into(), s, out.len()));
+            }
             Event::Start(Tag::Heading { .. }) => heading_start = out.len(),
             Event::End(TagEnd::Heading(level)) => {
                 out.push('\n');
@@ -263,26 +353,9 @@ pub fn render(view: &gtk::TextView, text: &str, on_toggle: Rc<dyn Fn(i32, bool)>
             }
             Event::End(TagEnd::Table) => {
                 if let Some(t) = table.take() {
-                    let cols = t.rows.iter().map(|r| r.len()).max().unwrap_or(0);
-                    let widths: Vec<usize> = (0..cols)
-                        .map(|c| t.rows.iter().map(|r| r.get(c).map_or(0, |s| s.chars().count())).max().unwrap_or(0).max(3))
-                        .collect();
-                    let start = out.len();
-                    for (ri, row) in t.rows.iter().enumerate() {
-                        let line: Vec<String> = (0..cols)
-                            .map(|c| pad(row.get(c).map_or("", |s| s.as_str()), widths[c], t.aligns.get(c).copied().unwrap_or(Alignment::None)))
-                            .collect();
-                        let ls = out.len();
-                        out.push_str(&line.join(" │ "));
-                        out.push('\n');
-                        if ri == 0 {
-                            tags.push(("table-head".into(), ls, out.len()));
-                            let sep: Vec<String> = widths.iter().map(|w| "─".repeat(*w)).collect();
-                            out.push_str(&sep.join("─┼─"));
-                            out.push('\n');
-                        }
-                    }
-                    tags.push(("table".into(), start, out.len()));
+                    done_tables.push((out.len(), t));
+                    out.push(TABLE_PH);
+                    out.push('\n');
                     let s = out.len();
                     out.push('\n');
                     tags.push(("spacer".into(), s, out.len()));
@@ -377,7 +450,7 @@ pub fn render(view: &gtk::TextView, text: &str, on_toggle: Rc<dyn Fn(i32, bool)>
     // [[note links]]: the parser splits the brackets across events, so scan the output
     let skip: Vec<(usize, usize)> = tags
         .iter()
-        .filter(|t| matches!(t.0.as_str(), "code" | "codeblock" | "table"))
+        .filter(|t| matches!(t.0.as_str(), "code" | "codeblock" | "math" | "math-block"))
         .map(|t| (t.1, t.2))
         .collect();
     let mut from = 0;
@@ -410,18 +483,38 @@ pub fn render(view: &gtk::TextView, text: &str, on_toggle: Rc<dyn Fn(i32, bool)>
         }
     }
 
-    // checkboxes replace their placeholder characters
+    // checkboxes, images and tables replace their placeholder characters
+    enum Anchored {
+        Task(usize, bool),
+        Image(std::path::PathBuf),
+        Table(TableState),
+    }
     let src_map = char_map(text);
-    for (idx, src, checked) in tasks.iter().rev() {
-        let mut it = buf.iter_at_offset(map[*idx]);
+    let mut anchored: Vec<(usize, Anchored)> = Vec::new();
+    anchored.extend(tasks.iter().map(|(idx, src, checked)| (*idx, Anchored::Task(*src, *checked))));
+    anchored.extend(images.into_iter().map(|(idx, p)| (idx, Anchored::Image(p))));
+    anchored.extend(done_tables.into_iter().map(|(idx, t)| (idx, Anchored::Table(t))));
+    anchored.sort_by_key(|(idx, _)| std::cmp::Reverse(*idx));
+    for (idx, what) in anchored {
+        let mut it = buf.iter_at_offset(map[idx]);
         let mut next = it;
         next.forward_char();
         buf.delete(&mut it, &mut next);
         let anchor = buf.create_child_anchor(&mut it);
-        let check = gtk::CheckButton::builder().active(*checked).css_classes(["m3-check"]).focusable(false).build();
-        let (cb, off) = (on_toggle.clone(), src_map[*src]);
-        check.connect_toggled(move |c| cb(off, c.is_active()));
-        view.add_child_at_anchor(&check, &anchor);
+        match what {
+            Anchored::Task(src, checked) => {
+                let check = gtk::CheckButton::builder().active(checked).css_classes(["m3-check"]).focusable(false).build();
+                let (cb, off) = (on_toggle.clone(), src_map[src]);
+                check.connect_toggled(move |c| cb(off, c.is_active()));
+                view.add_child_at_anchor(&check, &anchor);
+            }
+            Anchored::Image(path) => {
+                if let Some((pic, _, _)) = crate::images::picture(&path) {
+                    view.add_child_at_anchor(&pic, &anchor);
+                }
+            }
+            Anchored::Table(t) => view.add_child_at_anchor(&build_table(&t), &anchor),
+        }
     }
 
     links

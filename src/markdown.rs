@@ -198,15 +198,119 @@ pub struct TaskBox {
     pub checked: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EmbedKind {
+    /// `![alt](path)`: picture under its line (`offset` = line start)
+    Image,
+    /// `$...$`: rendered text in place of the source (`offset`..`end`)
+    Math,
+    /// `$$...$$`: rendered text under the first line (`offset` = line start)
+    BlockMath,
+}
+
+/// Something drawn over the text instead of (or below) its markdown source.
+pub struct Embed {
+    pub kind: EmbedKind,
+    /// char offset where the widget belongs
+    pub offset: i32,
+    /// char length of the source it stands for
+    pub span: i32,
+    /// image path or LaTeX source
+    pub src: String,
+}
+
+/// Tags owned by other parts of the app (spell checker, search, per-line layout helpers).
+fn foreign_tag(name: &str) -> bool {
+    matches!(name, "misspelled" | "searchmatch") || name.starts_with("ti-") || name.starts_with("img-gap-") || name.starts_with("math-gap-")
+}
+
+fn merge(mut v: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
+    v.retain(|(a, b)| a < b);
+    v.sort_unstable();
+    let mut out: Vec<(i32, i32)> = Vec::with_capacity(v.len());
+    for (a, b) in v {
+        match out.last_mut() {
+            Some(last) if a <= last.1 => last.1 = last.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
+/// `a` minus `b` (both sorted and merged).
+fn subtract(a: &[(i32, i32)], b: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    let mut out = Vec::new();
+    for &(mut s, e) in a {
+        for &(bs, be) in b {
+            if be <= s {
+                continue;
+            }
+            if bs >= e {
+                break;
+            }
+            if bs > s {
+                out.push((s, bs));
+            }
+            s = s.max(be);
+            if s >= e {
+                break;
+            }
+        }
+        if s < e {
+            out.push((s, e));
+        }
+    }
+    out
+}
+
+fn current_ranges(buf: &gtk::TextBuffer, tag: &gtk::TextTag) -> Vec<(i32, i32)> {
+    let mut out = Vec::new();
+    let mut it = buf.start_iter();
+    let mut open = it.starts_tag(Some(tag)).then_some(0);
+    while it.forward_to_tag_toggle(Some(tag)) {
+        if it.starts_tag(Some(tag)) {
+            open = Some(it.offset());
+        } else if it.ends_tag(Some(tag)) {
+            if let Some(s) = open.take() {
+                out.push((s, it.offset()));
+            }
+        }
+    }
+    if let Some(s) = open {
+        out.push((s, buf.end_iter().offset()));
+    }
+    merge(out)
+}
+
+/// Make `name` cover exactly `wanted` (char ranges), touching only what differs. Tags move with
+/// the text, so after a keystroke almost nothing changes and the text view re-lays out almost
+/// nothing; wiping and re-applying every tag made it re-wrap the whole note on each key.
+pub fn sync_tag(buf: &gtk::TextBuffer, name: &str, wanted: Vec<(i32, i32)>) {
+    let Some(tag) = buf.tag_table().lookup(name) else { return };
+    let wanted = merge(wanted);
+    let old = current_ranges(buf, &tag);
+    if old == wanted {
+        return;
+    }
+    for (a, b) in subtract(&old, &wanted) {
+        buf.remove_tag(&tag, &buf.iter_at_offset(a), &buf.iter_at_offset(b));
+    }
+    for (a, b) in subtract(&wanted, &old) {
+        buf.apply_tag(&tag, &buf.iter_at_offset(a), &buf.iter_at_offset(b));
+    }
+}
+
 /// Style the buffer. With `live` set, markup is hidden except on the lines the
 /// cursor (`cursor` = first/last line) touches, and task markers become checkboxes.
-pub fn highlight(buf: &gtk::TextBuffer, live: bool, cursor: (i32, i32)) -> Vec<TaskBox> {
+pub fn highlight(buf: &gtk::TextBuffer, live: bool, cursor: (i32, i32)) -> (Vec<TaskBox>, Vec<Embed>) {
     let (start, end) = buf.bounds();
-    buf.remove_all_tags(&start, &end);
     let mut boxes = Vec::new();
+    let mut embeds: Vec<Embed> = Vec::new();
+    let ops: std::cell::RefCell<std::collections::HashMap<String, Vec<(i32, i32)>>> = Default::default();
     let text = buf.text(&start, &end, false).to_string();
     if text.is_empty() {
-        return boxes;
+        finish_tags(buf, ops.take());
+        return (boxes, embeds);
     }
 
     // byte offset -> char offset
@@ -224,9 +328,7 @@ pub fn highlight(buf: &gtk::TextBuffer, live: bool, cursor: (i32, i32)) -> Vec<T
         if b0 >= b1 || b1 >= map.len() {
             return;
         }
-        let a = buf.iter_at_offset(map[b0]);
-        let b = buf.iter_at_offset(map[b1]);
-        buf.apply_tag_by_name(name, &a, &b);
+        ops.borrow_mut().entry(name.to_string()).or_default().push((map[b0], map[b1]));
     };
 
     let line_at = |b: usize| buf.iter_at_offset(map[b.min(map.len() - 1)]).line();
@@ -249,13 +351,12 @@ pub fn highlight(buf: &gtk::TextBuffer, live: bool, cursor: (i32, i32)) -> Vec<T
 
     // subtle band on the line being edited
     if cursor.0 == cursor.1 && buf.selection_bounds().is_none() {
-        if let Some(mut a) = buf.iter_at_line(cursor.0) {
+        if let Some(a) = buf.iter_at_line(cursor.0) {
             let mut b = a;
             if !b.ends_line() {
                 b.forward_to_line_end();
             }
-            buf.apply_tag_by_name("curline", &a, &b);
-            let _ = &mut a;
+            ops.borrow_mut().entry("curline".into()).or_default().push((a.offset(), b.offset()));
         }
     }
 
@@ -263,7 +364,7 @@ pub fn highlight(buf: &gtk::TextBuffer, live: bool, cursor: (i32, i32)) -> Vec<T
     let first_end = text.find('\n').unwrap_or(text.len());
     apply("firstline", 0, first_end);
 
-    let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_GFM;
+    let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_GFM | Options::ENABLE_MATH;
     let mut code_ranges: Vec<(usize, usize)> = Vec::new();
     let mut code_state: Option<(ParseState, ScopeStack)> = None;
     for (event, r) in Parser::new_ext(&text, opts).into_offset_iter() {
@@ -365,6 +466,28 @@ pub fn highlight(buf: &gtk::TextBuffer, live: bool, cursor: (i32, i32)) -> Vec<T
                     off += line.len();
                 }
             }
+            Event::Start(Tag::Image { dest_url, .. }) => {
+                apply("link", r.start, r.end);
+                let ls = text[..r.start].rfind('\n').map_or(0, |i| i + 1);
+                embeds.push(Embed { kind: EmbedKind::Image, offset: map[ls], span: 0, src: dest_url.to_string() });
+            }
+            Event::InlineMath(t) | Event::DisplayMath(t) => {
+                let display = s.starts_with("$$");
+                let n = if display { 2 } else { 1 };
+                let (l0, l1) = (line_at(r.start), line_at(r.end.saturating_sub(1)));
+                if live && !touches(l0, l1) {
+                    apply("hidden", r.start, r.end);
+                    let (offset, kind) = if display {
+                        (map[text[..r.start].rfind('\n').map_or(0, |i| i + 1)], EmbedKind::BlockMath)
+                    } else {
+                        (map[r.start], EmbedKind::Math)
+                    };
+                    embeds.push(Embed { kind, offset, span: map[r.end] - map[r.start], src: t.to_string() });
+                } else if s.len() >= 2 * n {
+                    apply("marker", r.start, r.start + n);
+                    apply("marker", r.end - n, r.end);
+                }
+            }
             Event::Start(Tag::Link { .. }) => {
                 apply("link", r.start, r.end);
                 if s.starts_with('[') {
@@ -407,5 +530,18 @@ pub fn highlight(buf: &gtk::TextBuffer, live: bool, cursor: (i32, i32)) -> Vec<T
         }
         from = end;
     }
-    boxes
+    finish_tags(buf, ops.take());
+    (boxes, embeds)
+}
+
+fn finish_tags(buf: &gtk::TextBuffer, mut ops: std::collections::HashMap<String, Vec<(i32, i32)>>) {
+    let mut names = Vec::new();
+    buf.tag_table().foreach(|t| {
+        if let Some(n) = t.name() {
+            names.push(n.to_string());
+        }
+    });
+    for name in names.into_iter().filter(|n| !foreign_tag(n)) {
+        sync_tag(buf, &name, ops.remove(&name).unwrap_or_default());
+    }
 }

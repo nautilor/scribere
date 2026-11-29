@@ -3,8 +3,11 @@ mod complete;
 mod emoji;
 mod format;
 mod hotreload;
+mod image_library;
+mod images;
 mod keys;
 mod markdown;
+mod math;
 mod palette;
 mod preview;
 mod settings_ui;
@@ -173,6 +176,24 @@ fn arm_confirm(btn: &gtk::Button, label: &gtk::Label, on_confirm: impl Fn() + 's
 
 // ---------- app state ----------
 
+/// A widget drawn over the editor text: an image under its `![](..)` line, or rendered LaTeX in
+/// place of (inline) / under (block) its `$..$` source. The layout is told about the space it needs
+/// with tags on the source text, so the text view reserves it.
+struct EmbedOverlay {
+    kind: markdown::EmbedKind,
+    key: String,
+    widget: gtk::Widget,
+    width: i32,
+    height: i32,
+    span: i32,
+    mark: RefCell<Option<gtk::TextMark>>,
+    /// last position given to the widget; (i32::MIN, _) = hidden
+    last: Cell<(i32, i32)>,
+    /// the spacing tag is wiped by every restyle
+    spaced: Cell<bool>,
+    gap_tag: RefCell<Option<String>>,
+}
+
 /// A reusable checkbox drawn over a task marker. Widgets are pooled because
 /// GtkTextView cannot reliably remove overlay children.
 struct Overlay {
@@ -251,6 +272,11 @@ struct Ui {
     delete_btn: gtk::Button,
     live: Cell<bool>,
     overlays: RefCell<Vec<Overlay>>,
+    image_layer: gtk::Fixed,
+    tag_defs: RefCell<Vec<store::TagDef>>,
+    tag_color: Cell<usize>,
+    tag_scoped: Cell<bool>,
+    images: RefCell<Vec<EmbedOverlay>>,
     syncing: Rc<Cell<bool>>,
     ticking: Cell<bool>,
     settle_left: Cell<u32>,
@@ -324,6 +350,12 @@ fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
                     .build(),
             );
         }
+    }
+    for t in &n.tags {
+        let chip = ui.tag_chip(&format!("#{t}"), t, true);
+        let (ui, t) = (ui.clone(), t.clone());
+        chip.connect_clicked(move |_| ui.filter_by_tag(&t));
+        meta.append(&chip);
     }
     let snippet = gtk::Label::builder()
         .label(&n.snippet)
@@ -561,7 +593,8 @@ impl Ui {
     fn restyle(self: &Rc<Self>) {
         let cur = self.cursor_lines();
         self.last_cursor.set(cur);
-        let boxes = markdown::highlight(&self.buffer, self.live.get(), cur);
+        self.clear_layout_tags();
+        let (boxes, image_refs) = markdown::highlight(&self.buffer, self.live.get(), cur);
         self.apply_spell();
         self.apply_search();
 
@@ -576,6 +609,9 @@ impl Ui {
             while pool.len() < boxes.len() {
                 pool.push(self.new_overlay());
             }
+            // Hanging indents stay on their lines between restyles (tags move with the text);
+            // dropping and re-adding them 25 ms later made wrapped task lines jump on every key.
+            let mut indents: std::collections::HashMap<String, Vec<(i32, i32)>> = Default::default();
             for (i, o) in pool.iter().enumerate() {
                 match boxes.get(i) {
                     Some(tb) => {
@@ -584,15 +620,203 @@ impl Ui {
                         o.check.set_active(tb.checked);
                         o.check.set_visible(true);
                         o.last.set((-1, -1));
-                        o.indent.set((-1, -1)); // restyle wiped the indent tags
+                        let (tx, lx) = o.indent.get();
+                        if (tx, lx) != (-1, -1) {
+                            let mut ls = iter;
+                            ls.set_line_offset(0);
+                            let mut le = ls;
+                            if !le.ends_line() {
+                                le.forward_to_line_end();
+                            }
+                            let name = format!("ti-{tx}-{lx}");
+                            indents.entry(name.clone()).or_default().push((ls.offset(), le.offset()));
+                            *o.indent_tag.borrow_mut() = Some(name);
+                        } else {
+                            *o.indent_tag.borrow_mut() = None;
+                        }
+                    }
+                    None => {
+                        o.check.set_visible(false);
+                        o.indent.set((-1, -1));
                         *o.indent_tag.borrow_mut() = None;
                     }
-                    None => o.check.set_visible(false),
                 }
+            }
+            let mut names = Vec::new();
+            self.buffer.tag_table().foreach(|t| {
+                if let Some(n) = t.name().filter(|n| n.starts_with("ti-")) {
+                    names.push(n.to_string());
+                }
+            });
+            for name in names {
+                markdown::sync_tag(&self.buffer, &name, indents.remove(&name).unwrap_or_default());
             }
         }
         self.syncing.set(false);
+        self.sync_embeds(&image_refs);
+        self.place_overlays();
         self.settle();
+    }
+
+    /// Remove the spacing tags of the previous restyle from their lines (they are not part of
+    /// `markdown::highlight`'s tag set, and the lines they sit on may have changed).
+    fn clear_layout_tags(&self) {
+        for img in self.images.borrow().iter() {
+            let (Some(mark), Some(name)) = (img.mark.borrow().clone(), img.gap_tag.borrow_mut().take()) else { continue };
+            if mark.is_deleted() {
+                continue;
+            }
+            let (a, b) = self.embed_tag_range(img.kind, &self.buffer.iter_at_mark(&mark));
+            self.buffer.remove_tag_by_name(&name, &a, &b);
+            img.spaced.set(false);
+        }
+    }
+
+    fn embed_tag_range(&self, kind: markdown::EmbedKind, it: &gtk::TextIter) -> (gtk::TextIter, gtk::TextIter) {
+        let mut end = *it;
+        if kind == markdown::EmbedKind::Math {
+            end.forward_char();
+        } else if !end.ends_line() {
+            end.forward_to_line_end();
+        }
+        (*it, end)
+    }
+
+    /// Keep one widget per embed; widgets are reused while their source is unchanged.
+    fn sync_embeds(&self, refs: &[markdown::Embed]) {
+        use markdown::EmbedKind as K;
+        let mut pool = self.images.borrow_mut();
+        for img in pool.iter() {
+            if let Some(m) = img.mark.borrow_mut().take() {
+                self.buffer.delete_mark(&m);
+            }
+        }
+        let mut next: Vec<EmbedOverlay> = Vec::new();
+        for r in refs {
+            let key = format!("{}:{}", r.kind as u8, r.src);
+            let img = match pool.iter().position(|i| i.key == key) {
+                Some(p) => pool.remove(p),
+                None => {
+                    let (widget, width, height): (gtk::Widget, i32, i32) = match r.kind {
+                        K::Image => {
+                            let Some((pic, w, h)) = images::resolve(&r.src).and_then(|p| images::picture(&p)) else { continue };
+                            (pic.upcast(), w, h)
+                        }
+                        K::Math | K::BlockMath => {
+                            let label = gtk::Label::builder()
+                                .label(math::render(r.src.trim()))
+                                .css_classes(["math-label", if r.kind == K::BlockMath { "math-display" } else { "math-inline" }])
+                                .halign(gtk::Align::Start)
+                                .valign(gtk::Align::Start)
+                                .build();
+                            let (_, w, _, _) = label.measure(gtk::Orientation::Horizontal, -1);
+                            let (_, h, _, _) = label.measure(gtk::Orientation::Vertical, -1);
+                            (label.upcast(), w, h)
+                        }
+                    };
+                    self.image_layer.put(&widget, 0.0, 0.0);
+                    widget.set_opacity(0.0);
+                    EmbedOverlay {
+                        kind: r.kind,
+                        key,
+                        widget,
+                        width,
+                        height,
+                        span: r.span,
+                        mark: RefCell::new(None),
+                        last: Cell::new((i32::MIN, 0)),
+                        spaced: Cell::new(false),
+                        gap_tag: RefCell::new(None),
+                    }
+                }
+            };
+            let iter = self.buffer.iter_at_offset(r.offset);
+            *img.mark.borrow_mut() = Some(self.buffer.create_mark(None, &iter, true));
+            // the restyle just cleared the spacing: put it back before anything is drawn
+            self.space_embed(&img, &iter);
+            img.last.set((i32::MIN, 1));
+            next.push(img);
+        }
+        for old in pool.drain(..) {
+            self.image_layer.remove(&old.widget);
+        }
+        *pool = next;
+    }
+
+    fn space_embed(&self, img: &EmbedOverlay, it: &gtk::TextIter) {
+        let (name, prop, value) = match img.kind {
+            markdown::EmbedKind::Math => (format!("math-gap-{}", img.width), "letter-spacing", (img.width + 2) * pango::SCALE),
+            _ => {
+                let gap = img.height + 12;
+                (format!("img-gap-{gap}"), "pixels-below-lines", gap)
+            }
+        };
+        let table = self.buffer.tag_table();
+        if table.lookup(&name).is_none() {
+            let tag = gtk::TextTag::new(Some(&name));
+            tag.set_property(prop, value);
+            table.add(&tag);
+        }
+        let (a, b) = self.embed_tag_range(img.kind, it);
+        self.buffer.apply_tag_by_name(&name, &a, &b);
+        *img.gap_tag.borrow_mut() = Some(name);
+        img.spaced.set(true);
+    }
+
+    /// Put each embed where its source is.
+    fn place_images(&self) -> bool {
+        use markdown::EmbedKind as K;
+        let mut moved = false;
+        let view_h = self.view.height();
+        for img in self.images.borrow().iter() {
+            let Some(mark) = img.mark.borrow().clone() else { continue };
+            if mark.is_deleted() {
+                continue;
+            }
+            let it = self.buffer.iter_at_mark(&mark);
+            if !img.spaced.get() {
+                self.space_embed(img, &it);
+                moved = true;
+            }
+            let (bx, by) = match img.kind {
+                K::Math => {
+                    // line geometry from a visible neighbour of the (collapsed) source
+                    let rect = if !it.starts_line() {
+                        let mut p = it;
+                        p.backward_char();
+                        Some(self.view.iter_location(&p))
+                    } else {
+                        let mut e = it;
+                        e.forward_chars(img.span);
+                        (!e.ends_line()).then(|| self.view.iter_location(&e))
+                    };
+                    let x = self.view.iter_location(&it).x();
+                    match rect {
+                        Some(r) => (x, r.y() + (r.height() - img.height) / 2),
+                        None => {
+                            let (y, h) = self.view.line_yrange(&it);
+                            (x, y + (h - img.height) / 2)
+                        }
+                    }
+                }
+                _ => {
+                    let (y, h) = self.view.line_yrange(&it);
+                    (self.view.left_margin(), y + h - (img.height + 12) + 6)
+                }
+            };
+            let (wx, wy) = self.view.buffer_to_window_coords(gtk::TextWindowType::Widget, bx, by);
+            let visible = wy + img.height > 0 && wy < view_h;
+            let pos = if visible { (wx, wy) } else { (i32::MIN, 0) };
+            if img.last.get() != pos {
+                moved = true;
+                img.last.set(pos);
+                if visible {
+                    self.image_layer.move_(&img.widget, wx as f64, wy as f64);
+                }
+                img.widget.set_opacity(if visible { 1.0 } else { 0.0 });
+            }
+        }
+        moved
     }
 
     fn new_overlay(self: &Rc<Self>) -> Overlay {
@@ -715,7 +939,7 @@ impl Ui {
     fn settle_step(self: &Rc<Self>) {
         let ui = self.clone();
         glib::timeout_add_local_once(Duration::from_millis(25), move || {
-            let moved = ui.place_overlays();
+            let moved = ui.place_overlays() | ui.place_images();
             ui.settle_quiet.set(if moved { 0 } else { ui.settle_quiet.get() + 1 });
             let left = ui.settle_left.get().saturating_sub(1);
             ui.settle_left.set(left);
@@ -855,6 +1079,10 @@ fn build_format_popover(buffer: &gtk::TextBuffer) -> gtk::Popover {
 
 fn build_ui(app: &adw::Application) {
     gtk::Window::set_default_icon_name(APP_ID);
+    if let Some(settings) = gtk::Settings::default() {
+        // no beep when the cursor cannot move (e.g. Down on the last line)
+        settings.set_gtk_error_bell(false);
+    }
     // `cargo run` has no installed icon: look in the source tree too
     #[cfg(debug_assertions)]
     if let Some(d) = gdk::Display::default() {
@@ -886,7 +1114,9 @@ fn build_ui(app: &adw::Application) {
     let relative_numbers = Rc::new(Cell::new(store::load_settings().get("relative_numbers").is_some_and(|v| v == "true")));
     let gutter = chrome::build_gutter(&view, relative_numbers.clone());
     view.set_gutter(gtk::TextWindowType::Left, Some(&gutter));
-    let scroller = gtk::ScrolledWindow::builder().child(&view).vexpand(true).hexpand(true).build();
+    // overlay scrollbars take no width: a classic scrollbar appearing/disappearing re-wraps the
+    // text, which flips the scrollbar again (flicker while typing on a wrapping line)
+    let scroller = gtk::ScrolledWindow::builder().child(&view).vexpand(true).hexpand(true).overlay_scrolling(true).build();
 
     // rendered preview pane (read-only, own buffer)
     let preview_buf = gtk::TextBuffer::new(None);
@@ -909,6 +1139,9 @@ fn build_ui(app: &adw::Application) {
         .build();
     let body = gtk::Box::builder().homogeneous(true).vexpand(true).build();
     let editor_overlay = gtk::Overlay::builder().child(&scroller).hexpand(true).vexpand(true).build();
+    let image_layer = gtk::Fixed::builder().can_target(false).can_focus(false).overflow(gtk::Overflow::Hidden).build();
+    editor_overlay.add_overlay(&image_layer);
+    editor_overlay.set_clip_overlay(&image_layer, true);
     body.append(&editor_overlay);
     body.append(&preview_scroll);
 
@@ -962,6 +1195,14 @@ fn build_ui(app: &adw::Application) {
     ws_btn.set_child(Some(&workspaces::ws_icon("folder")));
     let ws_popover = gtk::Popover::builder().css_classes(["m3-popover"]).build();
     ws_btn.set_popover(Some(&ws_popover));
+    let tags_btn = gtk::MenuButton::builder()
+        .child(&gtk::Label::new(Some("# tags")))
+        .tooltip_text("Tags")
+        .css_classes(["ws-pill", "tags-pill"])
+        .valign(gtk::Align::Center)
+        .build();
+    let tags_popover = gtk::Popover::builder().css_classes(["m3-popover"]).build();
+    tags_btn.set_popover(Some(&tags_popover));
     let more_btn = gtk::MenuButton::builder()
         .child(&icon(MDI_DOTS, "view-more-symbolic"))
         .tooltip_text("More")
@@ -1019,6 +1260,14 @@ fn build_ui(app: &adw::Application) {
     // metadata row under the toolbar: workspace pill + date
     let meta_row = gtk::Box::builder().spacing(12).css_classes(["meta-row"]).build();
     meta_row.append(&ws_btn);
+    meta_row.append(&tags_btn);
+    let images_btn = gtk::Button::builder()
+        .child(&gtk::Label::new(Some("images")))
+        .tooltip_text("View, add and delete images")
+        .css_classes(["tag-chip"])
+        .valign(gtk::Align::Center)
+        .build();
+    meta_row.append(&images_btn);
     meta_row.append(&date);
     let vim_label = gtk::Label::builder().label("NORMAL").css_classes(["vim-mode"]).visible(false).valign(gtk::Align::Center).build();
     meta_row.append(&vim_label);
@@ -1284,6 +1533,11 @@ fn build_ui(app: &adw::Application) {
         delete_btn: delete_btn.clone(),
         live: Cell::new(true),
         overlays: RefCell::new(Vec::new()),
+        image_layer: image_layer.clone(),
+        tag_defs: RefCell::new(store::load_tag_defs()),
+        tag_color: Cell::new(0),
+        tag_scoped: Cell::new(false),
+        images: RefCell::new(Vec::new()),
         syncing: Rc::new(Cell::new(false)),
         ticking: Cell::new(false),
         settle_left: Cell::new(0),
@@ -1310,8 +1564,18 @@ fn build_ui(app: &adw::Application) {
                     return false;
                 }
             }
+            // `#tag` words select tags, the rest is searched in the text
             let q = ui.search.text().to_lowercase();
-            q.is_empty() || n.text.to_lowercase().contains(&q)
+            let mut words = Vec::new();
+            for w in q.split_whitespace() {
+                match w.strip_prefix('#').filter(|t| !t.is_empty()) {
+                    Some(tag) if !n.tags.iter().any(|t| t.starts_with(tag)) => return false,
+                    Some(_) => {}
+                    None => words.push(w),
+                }
+            }
+            let text = n.text.to_lowercase();
+            words.iter().all(|w| text.contains(w))
         });
     }
     {
@@ -1488,6 +1752,42 @@ fn build_ui(app: &adw::Application) {
         scroller.vadjustment().connect_value_changed(move |_| ui.settle());
     }
 
+    // drop images on the editor (files, pictures, paths or image URLs): copy into the images
+    // folder and link them right away. An async target lets us pick the best format ourselves:
+    // file managers also offer the file name as plain text, which must not win.
+    {
+        let formats = gdk::ContentFormatsBuilder::new()
+            .add_type(gdk::FileList::static_type())
+            .add_type(gdk::Texture::static_type())
+            .add_mime_type("text/uri-list")
+            .add_mime_type("text/plain;charset=utf-8")
+            .add_mime_type("text/plain")
+            .build();
+        let drop = gtk::DropTargetAsync::new(Some(formats), gdk::DragAction::COPY);
+        drop.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let ui = ui.clone();
+        drop.connect_drop(move |_, drop, x, y| {
+            let (ui, drop) = (ui.clone(), drop.clone());
+            glib::spawn_future_local(async move {
+                let links = images::links_from_drop(&drop).await;
+                drop.finish(if links.is_empty() { gdk::DragAction::empty() } else { gdk::DragAction::COPY });
+                if links.is_empty() {
+                    return;
+                }
+                let (bx, by) = ui.view.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
+                let mut at = ui.view.iter_at_location(bx, by).unwrap_or_else(|| ui.buffer.end_iter());
+                if !at.ends_line() {
+                    at.forward_to_line_end();
+                }
+                // each image on its own line
+                let text: String = links.iter().map(|l| format!("\n{l}\n")).collect();
+                ui.buffer.insert(&mut at, &text);
+            });
+            true
+        });
+        view.add_controller(drop);
+    }
+
     // Enter continues markdown lists
     {
         let keys = gtk::EventControllerKey::new();
@@ -1632,6 +1932,10 @@ fn build_ui(app: &adw::Application) {
     {
         let ui2 = ui.clone();
         ws_popover.connect_show(move |p| ui2.fill_ws_popover(p));
+        let ui2 = ui.clone();
+        tags_popover.connect_show(move |p| ui2.fill_tags_popover(p));
+        let ui2 = ui.clone();
+        images_btn.connect_clicked(move |_| ui2.open_image_library());
     }
     {
         let ui = ui.clone();

@@ -69,6 +69,7 @@ impl Ui {
         cmd('\u{F0349}', "edit-find-symbolic", "Search notes", &crate::keys::hint("find"), Rc::new(|ui| ui.focus_search()));
         cmd('\u{F06B8}', "view-list-symbolic", "Show all notes", "", Rc::new(|ui| ui.set_workspace(None)));
         cmd('\u{F0493}', "preferences-system-symbolic", "Open settings", &crate::keys::hint("settings"), Rc::new(|ui| ui.open_settings()));
+        cmd('\u{F02E9}', "image-x-generic-symbolic", "Images: view and clean up", "", Rc::new(|ui| ui.open_image_library()));
         cmd(crate::MDI_PLUS, "list-add-symbolic", "New workspace", "", Rc::new(|ui| ui.open_workspace_dialog(None)));
         if let Some(id) = self.selected_ws.borrow().clone() {
             if let Some(ws) = self.workspaces.borrow().iter().find(|w| w.id == id).cloned() {
@@ -227,8 +228,13 @@ impl Ui {
             // Up/Down move the selection while typing
             let keys = gtk::EventControllerKey::new();
             keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-            let list = list.clone();
+            let (list, dialog) = (list.clone(), dialog.clone());
             keys.connect_key_pressed(move |_, key, _, _| {
+                if key == gdk::Key::Escape {
+                    // the search entry would swallow it (clearing its text first)
+                    dialog.close();
+                    return glib::Propagation::Stop;
+                }
                 let delta = match key {
                     gdk::Key::Down => 1,
                     gdk::Key::Up => -1,

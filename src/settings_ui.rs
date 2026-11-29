@@ -639,6 +639,7 @@ impl Ui {
     /// Underline misspelled words (called after every restyle).
     pub fn apply_spell(&self) {
         if !self.spell_on.get() || !self.spell.borrow().is_active() {
+            crate::markdown::sync_tag(&self.buffer, "misspelled", Vec::new());
             return;
         }
         let (s, e) = self.buffer.bounds();
@@ -646,9 +647,6 @@ impl Ui {
         let cursor_char = self.buffer.iter_at_mark(&self.buffer.get_insert()).offset() as usize;
         let cursor_byte = text.char_indices().nth(cursor_char).map_or(text.len(), |(b, _)| b);
         let ranges = spell::find_misspelled(&mut self.spell.borrow_mut(), &text, Some(cursor_byte));
-        if ranges.is_empty() {
-            return;
-        }
         let mut map: Vec<i32> = Vec::with_capacity(text.len() + 1);
         let mut n = 0;
         for ch in text.chars() {
@@ -658,11 +656,8 @@ impl Ui {
             n += 1;
         }
         map.push(n);
-        for (b0, b1) in ranges {
-            let a = self.buffer.iter_at_offset(map[b0]);
-            let b = self.buffer.iter_at_offset(map[b1]);
-            self.buffer.apply_tag_by_name("misspelled", &a, &b);
-        }
+        let ranges = ranges.into_iter().map(|(b0, b1)| (map[b0], map[b1])).collect();
+        crate::markdown::sync_tag(&self.buffer, "misspelled", ranges);
     }
 
     /// Right-click: add spelling suggestions to the editor's context menu.

@@ -281,6 +281,12 @@ impl Ui {
                 Rc::new(|ui: &Rc<Ui>| ui.set_focus_mode(!ui.focus_mode.get())),
             ),
             (
+                '\u{F02E9}',
+                "image-x-generic-symbolic",
+                "Images\u{2026}".to_string(),
+                Rc::new(|ui: &Rc<Ui>| ui.open_image_library()),
+            ),
+            (
                 '\u{F0493}',
                 "preferences-system-symbolic",
                 format!("Settings\u{2026}  ({})", crate::keys::hint("settings")),
