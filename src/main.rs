@@ -53,7 +53,7 @@ fn plural(n: i64, unit: &str) -> String {
 }
 
 /// "5 hours ago" style label.
-fn time_ago(ts: i64) -> String {
+pub(crate) fn time_ago(ts: i64) -> String {
     let d = (glib::real_time() / 1_000_000 - ts).max(0);
     match d {
         0..=59 => "just now".into(),
@@ -1848,7 +1848,11 @@ fn build_ui(app: &adw::Application) {
     }
     {
         let ui = ui.clone();
-        add_action("find", "<Control>f", Box::new(move || ui.focus_search()));
+        add_action("find", "<Control><Shift>f", Box::new(move || ui.focus_search()));
+    }
+    {
+        let ui = ui.clone();
+        add_action("switch-note", "<Control>f", Box::new(move || ui.open_note_switcher()));
     }
     {
         let ui = ui.clone();

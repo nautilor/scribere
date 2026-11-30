@@ -5,7 +5,8 @@ use crate::store;
 /// (action name, title, default accelerator)
 pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("new-note", "New note", "<Control>n"),
-    ("find", "Search notes", "<Control>f"),
+    ("switch-note", "Go to note", "<Control>f"),
+    ("find", "Search notes (sidebar filter)", "<Control><Shift>f"),
     ("palette", "Command palette", "<Control>k"),
     ("settings", "Settings", "<Control>comma"),
     ("bold", "Bold", "<Control>b"),

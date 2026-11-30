@@ -66,7 +66,8 @@ impl Ui {
         cmd(crate::MDI_FULLSCREEN, "view-fullscreen-symbolic", "Toggle distraction free mode", &crate::keys::hint("focus-mode"), Rc::new(|ui| ui.set_focus_mode(!ui.focus_mode.get())));
         cmd(crate::MDI_ARROW_LEFT, "go-previous-symbolic", "Go back", &crate::keys::hint("nav-back"), Rc::new(|ui| ui.nav(-1)));
         cmd(crate::MDI_ARROW_RIGHT, "go-next-symbolic", "Go forward", &crate::keys::hint("nav-forward"), Rc::new(|ui| ui.nav(1)));
-        cmd('\u{F0349}', "edit-find-symbolic", "Search notes", &crate::keys::hint("find"), Rc::new(|ui| ui.focus_search()));
+        cmd('\u{F0349}', "edit-find-symbolic", "Go to note", &crate::keys::hint("switch-note"), Rc::new(|ui| ui.open_note_switcher()));
+        cmd('\u{F0349}', "edit-find-symbolic", "Filter the note list", &crate::keys::hint("find"), Rc::new(|ui| ui.focus_search()));
         cmd('\u{F06B8}', "view-list-symbolic", "Show all notes", "", Rc::new(|ui| ui.set_workspace(None)));
         cmd('\u{F0493}', "preferences-system-symbolic", "Open settings", &crate::keys::hint("settings"), Rc::new(|ui| ui.open_settings()));
         cmd('\u{F02E9}', "image-x-generic-symbolic", "Images: view and clean up", "", Rc::new(|ui| ui.open_image_library()));
@@ -249,6 +250,187 @@ impl Ui {
                     list.select_row(Some(&r));
                     r.grab_focus();
                     // keep typing in the entry
+                }
+                glib::Propagation::Stop
+            });
+            entry.add_controller(keys);
+        }
+
+        dialog.set_child(Some(&body));
+        dialog.set_focus(Some(&entry));
+        dialog.present(Some(&self.window));
+    }
+}
+
+impl Ui {
+    /// Quick note switcher (Ctrl+F): notes grouped by workspace, type to filter, arrows + Enter.
+    pub fn open_note_switcher(self: &Rc<Self>) {
+        // (workspace name, notes of it: (id, title, age)), workspaces in their own order
+        let groups: Rc<Vec<(String, Vec<(String, String, String)>)>> = Rc::new({
+            let notes = self.notes.borrow();
+            let mut g = Vec::new();
+            let mut add = |name: String, ws: Option<&String>| {
+                let items: Vec<_> = notes
+                    .iter()
+                    .filter(|n| n.workspace.as_ref() == ws)
+                    .map(|n| {
+                        let t = if n.title.trim().is_empty() { "Untitled".to_string() } else { n.title.clone() };
+                        (n.id.clone(), t, crate::time_ago(n.modified))
+                    })
+                    .collect();
+                if !items.is_empty() {
+                    g.push((name, items));
+                }
+            };
+            for w in self.workspaces.borrow().iter() {
+                add(w.name.clone(), Some(&w.id));
+            }
+            add("No workspace".into(), None);
+            g
+        });
+        // row -> note id (None = group header)
+        let shown: Rc<RefCell<Vec<Option<String>>>> = Rc::default();
+
+        let dialog = adw::Dialog::builder().content_width(600).build();
+        let entry = gtk::SearchEntry::builder()
+            .placeholder_text("Go to note\u{2026}")
+            .css_classes(["m3-search"])
+            .hexpand(true)
+            .build();
+        let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).css_classes(["comp-list", "palette-list"]).build();
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(&list)
+            .propagate_natural_height(true)
+            .max_content_height(460)
+            .min_content_width(560)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .build();
+        let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(16).margin_bottom(12).margin_start(12).margin_end(12).build();
+        body.append(&entry);
+        body.append(&scroll);
+
+        let current = self.current.borrow().clone();
+        let refill = {
+            let (groups, shown, list) = (groups.clone(), shown.clone(), list.clone());
+            move |q: &str| {
+                while let Some(c) = list.first_child() {
+                    list.remove(&c);
+                }
+                let mut rows: Vec<Option<String>> = Vec::new();
+                let mut select: Option<i32> = None;
+                for (name, items) in groups.iter() {
+                    let hits: Vec<_> = items
+                        .iter()
+                        .filter_map(|it| {
+                            if q.is_empty() {
+                                return Some((0, it));
+                            }
+                            // match the title, or workspace + title ("work budget")
+                            fuzzy(q, &it.1).or_else(|| fuzzy(q, &format!("{name} {}", it.1)).map(|s| s - 20)).map(|s| (s, it))
+                        })
+                        .collect();
+                    if hits.is_empty() {
+                        continue;
+                    }
+                    let mut hits = hits;
+                    if !q.is_empty() {
+                        hits.sort_by(|a, b| b.0.cmp(&a.0));
+                    }
+                    list.append(
+                        &gtk::ListBoxRow::builder()
+                            .selectable(false)
+                            .activatable(false)
+                            .focusable(false)
+                            .child(&gtk::Label::builder().label(name).xalign(0.0).css_classes(["section-label"]).margin_start(10).build())
+                            .build(),
+                    );
+                    rows.push(None);
+                    for (_, (id, title, age)) in hits {
+                        let row = gtk::Box::builder().spacing(14).build();
+                        row.append(&gtk::Label::builder().label(title).xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::End).build());
+                        row.append(&gtk::Label::builder().label(age).css_classes(["comp-hint"]).build());
+                        list.append(&gtk::ListBoxRow::builder().child(&row).build());
+                        if select.is_none() && (q.is_empty() && Some(id) == current.as_ref() || !q.is_empty()) {
+                            select = Some(rows.len() as i32);
+                        }
+                        rows.push(Some(id.clone()));
+                    }
+                }
+                if select.is_none() {
+                    select = rows.iter().position(|r| r.is_some()).map(|p| p as i32);
+                }
+                *shown.borrow_mut() = rows;
+                if let Some(r) = select.and_then(|i| list.row_at_index(i)) {
+                    list.select_row(Some(&r));
+                }
+            }
+        };
+        refill("");
+        {
+            let refill = refill.clone();
+            entry.connect_search_changed(move |e| refill(&e.text()));
+        }
+        let open_at = {
+            let (ui, shown, dialog) = (self.clone(), shown.clone(), dialog.clone());
+            Rc::new(move |row: i32| {
+                let Some(Some(id)) = shown.borrow().get(row as usize).cloned() else { return };
+                dialog.close();
+                let ui = ui.clone();
+                glib::idle_add_local_once(move || ui.open_note(&id));
+            })
+        };
+        {
+            let (list, open_at) = (list.clone(), open_at.clone());
+            entry.connect_activate(move |_| {
+                if let Some(r) = list.selected_row() {
+                    open_at(r.index());
+                }
+            });
+        }
+        {
+            let open_at = open_at.clone();
+            list.connect_row_activated(move |_, r| open_at(r.index()));
+        }
+        {
+            // arrows move the selection (skipping group headers) while typing; Escape closes
+            let keys = gtk::EventControllerKey::new();
+            keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let (list, dialog, shown) = (list.clone(), dialog.clone(), shown.clone());
+            keys.connect_key_pressed(move |_, key, _, _| {
+                let delta: i32 = match key {
+                    gdk::Key::Escape => {
+                        dialog.close();
+                        return glib::Propagation::Stop;
+                    }
+                    gdk::Key::Down => 1,
+                    gdk::Key::Up => -1,
+                    _ => return glib::Propagation::Proceed,
+                };
+                let rows = shown.borrow();
+                let mut i = list.selected_row().map_or(-1, |r| r.index());
+                loop {
+                    i += delta;
+                    if i < 0 || i as usize >= rows.len() {
+                        return glib::Propagation::Stop;
+                    }
+                    if rows[i as usize].is_some() {
+                        break;
+                    }
+                }
+                if let Some(r) = list.row_at_index(i) {
+                    list.select_row(Some(&r));
+                    // keep the selection in view without taking focus from the entry
+                    if let Some(sw) = list.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() {
+                        if let Some(b) = r.compute_bounds(&list) {
+                            let adj = sw.vadjustment();
+                            let (top, bottom) = (b.y() as f64, (b.y() + b.height()) as f64);
+                            if top < adj.value() {
+                                adj.set_value(if i == 1 { 0.0 } else { top });
+                            } else if bottom > adj.value() + adj.page_size() {
+                                adj.set_value(bottom - adj.page_size());
+                            }
+                        }
+                    }
                 }
                 glib::Propagation::Stop
             });
