@@ -56,7 +56,7 @@ const STYLE: &str = r#"
 .glyph { font-family: "JetBrainsMono Nerd Font Propo"; font-size: 18px; }
 
 /* ---------- sidebar ---------- */
-.sidebar-title { font-size: 15px; font-weight: 700; }
+.sidebar-title { font-size: 14px; font-weight: 700; }
 .sidebar-count { font-size: 12px; font-weight: 500; color: @m3_on_surface_variant; }
 
 searchentry.m3-search {
@@ -79,7 +79,6 @@ list.notes-list > row {
   border-radius: 0;
   margin: 0;
   padding: 8px 12px;
-  border-bottom: 1px solid alpha(@m3_on_surface, 0.06);
   transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 list.notes-list > row:hover { background: alpha(@m3_on_surface, 0.07); }
@@ -169,8 +168,8 @@ menubutton.tonal-circle > button {
   border-radius: 6px;
   border: none;
   background-image: none;
-  background: @m3_container_high;
-  color: @m3_on_surface;
+  background: transparent;
+  color: @m3_on_surface_variant;
   box-shadow: none;
   font-weight: 700;
   font-size: 14px;
@@ -180,11 +179,11 @@ menubutton.tonal-circle > button {
               color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 button.tonal-circle:hover,
-menubutton.tonal-circle > button:hover { background: @m3_container_highest; border-radius: 6px; }
+menubutton.tonal-circle > button:hover { background: @m3_container_high; color: @m3_on_surface; border-radius: 6px; }
 button.tonal-circle:active,
 menubutton.tonal-circle > button:active { border-radius: 8px; }
-menubutton.tonal-circle > button:checked { background: @m3_primary; color: @m3_on_primary; border-radius: 6px; }
-button.tonal-circle:checked { background: @m3_primary; color: @m3_on_primary; border-radius: 6px; }
+menubutton.tonal-circle > button:checked { background: @m3_container_highest; color: @m3_on_surface; border-radius: 6px; }
+button.tonal-circle:checked { background: @m3_container_highest; color: @m3_on_surface; border-radius: 6px; }
 button.tonal-circle:disabled,
 menubutton.tonal-circle > button:disabled { opacity: 0.38; }
 button.tonal-circle.danger:hover { background: alpha(@destructive_bg_color, 0.2); color: @destructive_color; }
@@ -445,19 +444,19 @@ menubutton.ws-pill > button {
   border: none;
   box-shadow: none;
   background-image: none;
-  background: @m3_container_high;
-  color: @m3_on_surface;
+  background: transparent;
+  color: @m3_on_surface_variant;
   font-size: 12px;
-  font-weight: 700;
-  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms cubic-bezier(0.2, 0, 0, 1);
+  font-weight: 600;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
-menubutton.ws-pill > button:hover { border-radius: 8px; }
-.tag-chip { font-size: 12px; font-weight: 600; padding: 2px 10px; min-height: 0; border-radius: 6px; background: @m3_container_high; color: @m3_on_surface; border: none; box-shadow: none; }
-.tag-chip:hover { background: @m3_container_highest; }
+menubutton.ws-pill > button:hover { background: @m3_container_high; }
+.tag-chip { font-size: 12px; font-weight: 600; padding: 2px 8px; min-height: 0; border-radius: 6px; background: transparent; color: @m3_on_surface_variant; border: none; box-shadow: none; }
+.tag-chip:hover { background: @m3_container_high; }
 .image-unused { color: @warning_color; }
-.tag-chip-row { font-size: 12px; padding: 1px 8px; color: @m3_accent_text; }
-.ws-tag { font-size: 12px; font-weight: 700; padding: 1px 9px; border-radius: 8px; background: @m3_container_high; }
-.note-row-time { color: @m3_accent_text; }
+.tag-chip-row { font-size: 12px; padding: 0; }
+.ws-tag { font-size: 12px; font-weight: 600; padding: 0; background: transparent; }
+.note-row-time { color: @m3_on_surface_variant; }
 list.notes-list > row:selected .note-row-time { color: @m3_on_secondary_container; }
 .note-row-tasks { font-size: 12px; font-weight: 600; color: @m3_on_surface_variant; }
 progressbar.task-bar trough { min-height: 6px; min-width: 36px; border-radius: 3px; background: @m3_container_highest; }
@@ -465,13 +464,15 @@ progressbar.task-bar progress { min-height: 6px; border-radius: 3px; background:
 
 /* ---------- flatter, Inkdrop-like panes ---------- */
 .list-title-box { margin: 0 8px; }
-.editor-title { font-size: 22px; font-weight: 800; margin: 6px 20px 0 20px; }
+.editor-title { font-size: 22px; font-weight: 700; margin: 6px 20px 0 20px; }
 
 /* ---------- toolbar glyphs, mode switch ---------- */
 button.tonal-circle .glyph,
 menubutton.tonal-circle .glyph,
 .mode-btn .glyph { font-size: 15px; }
-button.mode-btn { min-width: 32px; min-height: 32px; padding: 0 10px; }
+button.mode-btn { min-width: 32px; min-height: 32px; padding: 0 10px; background: transparent; color: @m3_on_surface_variant; }
+button.mode-btn:hover { background: @m3_container_high; color: @m3_on_surface; }
+button.mode-btn:checked { background: @m3_container_highest; color: @m3_on_surface; }
 .fmt-group > .mode-btn:first-child { border-radius: 6px 2px 2px 6px; }
 .fmt-group > .mode-btn:last-child  { border-radius: 2px 6px 6px 2px; }
 .fmt-group > .mode-btn:not(:first-child):not(:last-child) { border-radius: 2px; }

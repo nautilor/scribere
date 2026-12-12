@@ -149,7 +149,7 @@ Panes are square (radius 0). Controls and chips use 6 to 8px radii (popovers 8px
 32px accent button (the "new note" plus), 8px radius, bold 14px label. Hover lightens the fill slightly.
 
 ### Tonal Circle Buttons
-32px square-ish buttons (`mini` also 32px; the distraction-free button is hidden by default, see Settings) on container-high, for toolbar actions (format, view mode, workspace, trash). Hover goes to the highest tone; checked uses the accent. Delete asks for a second click.
+Ghost buttons: 32px, transparent at rest with Quiet Ink icons; hover raises to container-high, checked (mode switch, toggles) to container-highest. Hidden by default, each switchable in Settings: back/forward, the Aa button, delete (it lives in the note right-click menu), distraction-free, the filter field (Ctrl+F or the tag list brings it up), the tags and workspace labels in note rows, the app name, the note count and the line numbers. The only filled accent button is "new note".
 
 ### Note Row
 Square, full-width, 12px 20px padding, separated by a 1px hairline (foreground alpha 0.06). Hover: foreground alpha 0.07. Selected: secondary container tint. Title 14px/700, time 12px/600 (accent text, on-container colour when selected), snippet 12px in Quiet Ink, optional task progress bar (6px, fully rounded).
@@ -158,7 +158,7 @@ Square, full-width, 12px 20px padding, separated by a 1px hairline (foreground a
 Highest-tone fill, 8px radius, 32px tall, no border; a 2px accent outline appears on focus.
 
 ### Chips and Tags
-Nav rows (workspaces and tags) are 32px with an 8px radius; tag chips use a 6px radius with 12px/600 text on container-high; backlink chips are 6px-radius chips.
+Nav rows (workspaces and tags) are 32px with an 8px radius. Workspace, tag and date labels in note rows and the editor header are plain coloured text with no chip background; hover shows a faint tint. Time stamps are Quiet Ink.
 
 ### Settings
 An Obsidian-style dialog: a 220px category list on the left (tonal background, 32px rows, 6px radius, accent-tint selection) with a search field that filters every page, and a flat row list on the right. Rows are 40px minimum with a name and quiet description on the left, the control on the right, and a 1px hairline between rows; group titles are 12px/700 in Quiet Ink. No boxed cards.

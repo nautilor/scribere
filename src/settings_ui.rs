@@ -20,8 +20,12 @@ pub const FLAGS: &[(&str, &str, &str)] = &[
     ("meta", "Workspace and date row", "Editor header"),
     ("backlinks", "\u{201c}Linked from\u{201d} bar", "Editor header"),
     ("search", "Filter field", "Note list"),
+    ("row_tags", "Workspace and tags in note rows", "Note list"),
     ("new", "New note button", "Note list"),
 ];
+
+/// Parts of the window that stay hidden until the person asks for them.
+pub const OFF_BY_DEFAULT: &[&str] = &["focus", "trash", "nav_buttons", "format", "search", "row_tags"];
 
 fn switch_row(title: &str, subtitle: &str, active: bool, f: impl Fn(bool) + 'static) -> adw::SwitchRow {
     let r = adw::SwitchRow::builder().title(title).subtitle(subtitle).active(active).build();
@@ -125,6 +129,17 @@ impl Ui {
             });
         }
 
+        {
+            // the entry eats Escape: first press clears the query, the next one closes the dialog
+            let d = d.clone();
+            search.connect_stop_search(move |e| {
+                if e.text().is_empty() {
+                    d.close();
+                } else {
+                    e.set_text("");
+                }
+            });
+        }
         let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(220).css_classes(["settings-sidebar"]).build();
         search.set_margin_start(8);
         search.set_margin_end(8);
@@ -518,7 +533,12 @@ impl Ui {
                 }
             };
             let (ui, key) = (self.clone(), key.to_string());
-            g.add(&switch_row(label, "", self.flag(&key), move |on| ui.set_flag(&key, on)));
+            g.add(&switch_row(label, "", self.flag(&key), move |on| {
+                ui.set_flag(&key, on);
+                if key == "row_tags" {
+                    ui.refresh_list();
+                }
+            }));
         }
         page
     }

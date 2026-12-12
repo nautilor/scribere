@@ -359,7 +359,7 @@ fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
         tasks.append(&gtk::Label::builder().label(format!("{done} of {total}")).css_classes(["note-row-tasks"]).build());
         meta.append(&tasks);
     }
-    if ui.selected_ws.borrow().is_none() {
+    if ui.selected_ws.borrow().is_none() && ui.flag("row_tags") {
         let ws = n.workspace.as_ref().and_then(|id| ui.workspaces.borrow().iter().find(|w| &w.id == id).cloned());
         if let Some(w) = ws {
             meta.append(
@@ -373,7 +373,7 @@ fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
             );
         }
     }
-    for t in &n.tags {
+    for t in n.tags.iter().filter(|_| ui.flag("row_tags")) {
         let chip = ui.tag_chip(&format!("#{t}"), t, true);
         let (ui, t) = (ui.clone(), t.clone());
         chip.connect_clicked(move |_| ui.filter_by_tag(&t));
@@ -1304,6 +1304,7 @@ fn build_ui(app: &adw::Application) {
         .css_classes(["tag-chip"])
         .valign(gtk::Align::Center)
         .build();
+    images_btn.set_visible(false); // reachable from the ⋮ menu
     meta_row.append(&images_btn);
     meta_row.append(&date);
     let vim_label = gtk::Label::builder().label("NORMAL").css_classes(["vim-mode"]).visible(false).valign(gtk::Align::Center).build();
@@ -1339,6 +1340,7 @@ fn build_ui(app: &adw::Application) {
         .margin_bottom(8)
         .build();
     nav_head.append(&controls);
+    nav_title.set_visible(false); // the window already carries the name
     nav_head.append(&nav_title);
     let nav_handle = gtk::WindowHandle::new();
     nav_handle.set_child(Some(&nav_head));
@@ -1402,6 +1404,7 @@ fn build_ui(app: &adw::Application) {
     titles.set_halign(gtk::Align::Center);
     list_title.set_xalign(0.5);
     count.set_xalign(0.5);
+    count.set_visible(false);
     let nav_toggle = gtk::Button::builder()
         .child(&icon(MDI_SIDEBAR, "sidebar-show-symbolic"))
         .tooltip_text("Show or hide the workspace list")
@@ -1492,7 +1495,7 @@ fn build_ui(app: &adw::Application) {
     let st0 = store::load_settings();
     let flags: HashMap<String, bool> = settings_ui::FLAGS
         .iter()
-        .map(|(k, _, _)| (k.to_string(), st0.get(&format!("ui.{k}")).map_or(*k != "focus", |v| v == "true")))
+        .map(|(k, _, _)| (k.to_string(), st0.get(&format!("ui.{k}")).map_or(!settings_ui::OFF_BY_DEFAULT.contains(k), |v| v == "true")))
         .collect();
     fn w<T: IsA<gtk::Widget>>(x: &T) -> gtk::Widget {
         x.clone().upcast()
@@ -2064,7 +2067,7 @@ fn build_ui(app: &adw::Application) {
     if st.get("conceal").is_some_and(|v| v == "false") {
         preview_btn.set_active(false);
     }
-    if st.get("line_numbers").is_none_or(|v| v == "true") {
+    if st.get("line_numbers").is_some_and(|v| v == "true") {
         ui.set_line_numbers(true);
     }
     ui.set_mode(ViewMode::from_key(st.get("view_mode").map_or("edit", |s| s.as_str())));

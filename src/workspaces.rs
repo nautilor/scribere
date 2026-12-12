@@ -62,8 +62,8 @@ pub fn css(list: &[Workspace]) -> String {
     }
     for (i, c) in COLORS.iter().enumerate() {
         out.push_str(&format!(
-            ".tag-chip.tagc-{i} {{ background: alpha({c}, 0.22); color: {c}; }}\n\
-             .tag-chip.tagc-{i}:hover {{ background: alpha({c}, 0.36); }}\n\
+            ".tag-chip.tagc-{i} {{ background: transparent; color: {c}; }}\n\
+             .tag-chip.tagc-{i}:hover {{ background: alpha({c}, 0.16); }}\n\
              .tag-fg-{i} {{ color: {c}; }}\n"
         ));
     }
@@ -75,9 +75,9 @@ pub fn css(list: &[Workspace]) -> String {
              button.ws-chip.ws-{id}:checked {{ background: {c}; color: {on}; }}\n\
              .ws-fg-{id} {{ color: {c}; }}\n\
              menubutton.ws-fg-{id} > button {{ color: {c}; }}\n\
-             menubutton.ws-pill.ws-{id} > button {{ background: alpha({c}, 0.22); color: {c}; }}\n\
-             menubutton.ws-pill.ws-{id} > button:hover {{ background: alpha({c}, 0.34); }}\n\
-             .ws-tag.ws-{id} {{ background: alpha({c}, 0.22); color: {c}; }}\n"
+             menubutton.ws-pill.ws-{id} > button {{ background: transparent; color: {c}; }}\n\
+             menubutton.ws-pill.ws-{id} > button:hover {{ background: alpha({c}, 0.16); }}\n\
+             .ws-tag.ws-{id} {{ background: transparent; color: {c}; }}\n"
         ));
     }
     out
