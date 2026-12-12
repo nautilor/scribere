@@ -399,6 +399,13 @@ impl Ui {
         if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && mode == Mode::Normal && self.vim_idle() && self.toggle_task_at_cursor() {
             return true;
         }
+        if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && mode == Mode::Normal && self.vim_idle() {
+            let off = self.buffer.iter_at_mark(&self.buffer.get_insert()).offset();
+            if let Some(title) = crate::format::note_link_at(&self.buffer, off) {
+                self.open_note_by_title(&title);
+                return true;
+            }
+        }
         let ch = match key {
             gdk::Key::Return | gdk::Key::KP_Enter => 'j',
             gdk::Key::BackSpace => 'h',
