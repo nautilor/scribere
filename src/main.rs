@@ -221,6 +221,10 @@ struct Ui {
     comp_pop: gtk::Popover,
     comp_list: gtk::ListBox,
     dismissed: Cell<i32>,
+    /// Time of the last text change; lets cursor moves tell navigation from typing.
+    last_edit: Cell<std::time::Instant>,
+    /// Query length when the popup was dismissed (typing/deleting re-arms it).
+    dismissed_len: Cell<usize>,
     accepting: Cell<bool>,
     sel_pop: gtk::Popover,
     sel_timer: RefCell<Option<glib::SourceId>>,
@@ -971,6 +975,7 @@ impl Ui {
         if self.loading.get() || self.suppress.get() {
             return;
         }
+        self.last_edit.set(std::time::Instant::now());
         self.restyle();
         self.schedule_preview();
         self.update_completion();
@@ -1483,6 +1488,8 @@ fn build_ui(app: &adw::Application) {
         comp_pop: comp_pop.clone(),
         comp_list: comp_list.clone(),
         dismissed: Cell::new(-1),
+        last_edit: Cell::new(std::time::Instant::now()),
+        dismissed_len: Cell::new(0),
         accepting: Cell::new(false),
         sel_pop: sel_pop.clone(),
         sel_timer: RefCell::new(None),
@@ -1733,7 +1740,15 @@ fn build_ui(app: &adw::Application) {
         let ui = ui.clone();
         buffer.connect_notify_local(Some("cursor-position"), move |_, _| {
             if !ui.loading.get() && !ui.suppress.get() {
-                ui.update_completion();
+                // completion opens on typing only; a pure cursor move just closes an open popup
+                if ui.comp_visible() {
+                    let ui2 = ui.clone();
+                    glib::idle_add_local_once(move || {
+                        if ui2.last_edit.get().elapsed() > Duration::from_millis(80) {
+                            ui2.comp_hide();
+                        }
+                    });
+                }
                 ui.schedule_sel_toolbar();
             }
             if !ui.loading.get() && !ui.suppress.get() && ui.cursor_lines() != ui.last_cursor.get() {

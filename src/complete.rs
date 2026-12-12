@@ -33,6 +33,7 @@ pub struct Comp {
     pub start: i32,
     pub items: Vec<Item>,
     pub selected: usize,
+    pub query_len: usize,
 }
 
 fn item(label: &str, hint: &str, text: &str, back: i32) -> Item {
@@ -70,12 +71,15 @@ impl Ui {
 
     pub fn comp_hide(&self) {
         *self.comp.borrow_mut() = None;
-        self.comp_pop.popdown();
+        if self.comp_pop.is_visible() {
+            self.comp_pop.popdown();
+        }
     }
 
     pub fn comp_dismiss(&self) {
         if let Some(c) = self.comp.borrow().as_ref() {
             self.dismissed.set(c.start);
+            self.dismissed_len.set(c.query_len);
         }
         self.comp_hide();
     }
@@ -126,10 +130,15 @@ impl Ui {
                 .then(|| (Kind::Emoji, here - 1 - q.chars().count() as i32, q.to_lowercase()))
         });
 
-        let Some((kind, start, query)) = found else { return self.comp_hide() };
-        if self.dismissed.get() == start {
+        let Some((kind, start, query)) = found else {
+            self.dismissed.set(-1);
+            return self.comp_hide();
+        };
+        let query_len = query.chars().count();
+        if self.dismissed.get() == start && self.dismissed_len.get() == query_len {
             return self.comp_hide();
         }
+        self.dismissed.set(-1);
         let items = self.completion_items(kind, &query);
         if items.is_empty() {
             return self.comp_hide();
@@ -138,10 +147,12 @@ impl Ui {
             Some(c) if c.kind == kind && c.start == start => c.selected.min(items.len() - 1),
             _ => 0,
         };
-        *self.comp.borrow_mut() = Some(Comp { kind, start, items, selected });
+        *self.comp.borrow_mut() = Some(Comp { kind, start, items, selected, query_len });
         self.render_comp();
         self.position_popover(&self.comp_pop, start, gtk::PositionType::Bottom);
-        self.comp_pop.popup();
+        if !self.comp_pop.is_visible() {
+            self.comp_pop.popup();
+        }
     }
 
     fn completion_items(&self, kind: Kind, q: &str) -> Vec<Item> {
