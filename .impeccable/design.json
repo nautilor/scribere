@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T00:00:00Z",
+  "title": "Design System: Scribere",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Accent Lilac",
+        "canonical": "#D0BCFF",
+        "tonalRamp": [
+          "#2A1B55",
+          "#381E72",
+          "#4F378B",
+          "#6750A4",
+          "#9A82DB",
+          "#B69DF8",
+          "#D0BCFF",
+          "#EADDFF"
+        ]
+      },
+      "container": {
+        "role": "neutral",
+        "displayName": "Window Dusk",
+        "canonical": "#141218",
+        "tonalRamp": [
+          "#0F0D13",
+          "#141218",
+          "#1D1B20",
+          "#211F26",
+          "#2B2930",
+          "#36343B",
+          "#48464C",
+          "#938F99"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Editor Surface",
+        "canonical": "#1D1B20",
+        "tonalRamp": [
+          "#0F0D13",
+          "#141218",
+          "#1D1B20",
+          "#211F26",
+          "#2B2930",
+          "#36343B",
+          "#48464C",
+          "#938F99"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Sidebar title."
+      },
+      "editor-title": {
+        "displayName": "Editor Title",
+        "purpose": "Note title above the editor."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "UI rows, buttons, search."
+      },
+      "editor": {
+        "displayName": "Editor",
+        "purpose": "Note text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Counts, dates, snippets, chips."
+      }
+    },
+    "motion": [
+      {
+        "name": "spring-shape",
+        "value": "300ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+        "purpose": "Shape and radius morphs."
+      },
+      {
+        "name": "ease-color",
+        "value": "200ms cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Colour and opacity changes."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "FAB (New note)",
+      "kind": "button",
+      "refersTo": "fab",
+      "description": "Extended accent pill for the primary action.",
+      "html": "<button class=\"ds-fab\">New note</button>",
+      "css": ".ds-fab{background:#D0BCFF;color:#381E72;border:none;border-radius:32px;height:64px;padding:0 24px;font:700 14px sans-serif;transition:border-radius 300ms cubic-bezier(0.34,1.56,0.64,1),transform 200ms cubic-bezier(0.34,1.56,0.64,1)}.ds-fab:hover{border-radius:22px}.ds-fab:active{border-radius:14px;transform:scale(0.96)}.ds-fab:focus-visible{outline:2px solid #E6E0E9}"
+    },
+    {
+      "name": "Tonal Circle Button",
+      "kind": "button",
+      "refersTo": "tonal-circle",
+      "description": "Round toolbar button that tightens on hover and press.",
+      "html": "<button class=\"ds-tonal\">Aa</button>",
+      "css": ".ds-tonal{width:36px;height:36px;border:none;border-radius:18px;background:#2B2930;color:#E6E0E9;font:700 15px sans-serif;transition:border-radius 300ms cubic-bezier(0.34,1.56,0.64,1),background-color 200ms cubic-bezier(0.2,0,0,1)}.ds-tonal:hover{background:#36343B;border-radius:10px}.ds-tonal:active{border-radius:8px;transform:scale(0.96)}.ds-tonal:focus-visible{outline:2px solid #D0BCFF}"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "search",
+      "description": "Pill search with accent focus outline.",
+      "html": "<input class=\"ds-search\" placeholder=\"Search notes\">",
+      "css": ".ds-search{background:#36343B;color:#E6E0E9;border:none;border-radius:24px;height:48px;padding:0 16px;font:14px sans-serif;outline:2px solid transparent;outline-offset:-2px}.ds-search:focus{outline-color:#D0BCFF}"
+    },
+    {
+      "name": "Note Row (selected)",
+      "kind": "card",
+      "refersTo": "note-row-selected",
+      "description": "Selected note in the list.",
+      "html": "<div class=\"ds-row\"><b>Meeting notes</b><span>2 of 5</span></div>",
+      "css": ".ds-row{background:#38334A;color:#E6E0E9;border-radius:0;padding:12px 20px;font:14px sans-serif;display:flex;justify-content:space-between}.ds-row span{font-size:12px;opacity:.8}"
+    },
+    {
+      "name": "Editor Card",
+      "kind": "card",
+      "refersTo": "editor-card",
+      "description": "Flat editor surface.",
+      "html": "<div class=\"ds-card\"><h3>Title</h3><p>Write here.</p></div>",
+      "css": ".ds-card{background:#1D1B20;color:#E6E0E9;border-radius:0;padding:24px;font:16px sans-serif}.ds-card h3{margin:0 0 8px;font-size:22px;font-weight:800}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Tonal Desk",
+    "overview": "Scribere is a calm desk of flat, same-material panes. Nothing casts a shadow; the navigation column, the note list, and the editor differ only in how light they are, and the panes meet edge to edge. Controls are generous pills and a little playful, but they move only when you touch them.",
+    "keyCharacteristics": [
+      "Depth by lightness steps only: surface, container, high, highest; a single 6% hairline separates note rows.",
+      "Flat, edge-to-edge panes (radius 0); controls use pill radii (8 / 14 / 22 / 32px, or full pill) and morph shape on hover and press.",
+      "One proportional font (JetBrainsMono Nerd Font Propo) for text and icons.",
+      "Colours always derived from the active theme, never hard-coded in components.",
+      "Motion only in response to interaction."
+    ],
+    "rules": [
+      {
+        "name": "The Theme-Relative Rule",
+        "body": "Never write a literal colour in component styles; derive it with mix() or alpha() from the theme's named colours.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Accent Rule",
+        "body": "The accent marks only the primary action, the checked state, and focus. Everything else is tonal.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do derive every colour from the theme's named colours with mix() or alpha().",
+      "Do separate panes by lightness step; the only line allowed is the 6% hairline between note rows and the table cell borders in rendered markdown.",
+      "Do use the springy ease cubic-bezier(0.34, 1.56, 0.64, 1) (300ms) for shape changes and cubic-bezier(0.2, 0, 0, 1) (200ms) for colour and opacity.",
+      "Do keep hit targets at least 32px, mostly 48px, on the 8px grid.",
+      "Do make hover tighten the radius, press tighten further and scale to 0.96."
+    ],
+    "donts": [
+      "Don't add borders or box shadows for depth, or round the panes.",
+      "Don't hard-code hex colours in component styles.",
+      "Don't animate anything that the user did not touch.",
+      "Don't add custom window chrome or decoration that fights the system look.",
+      "Don't use the accent for anything but primary action, checked state, and focus."
+    ]
+  }
+}

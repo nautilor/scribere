@@ -1,109 +1,186 @@
-# Design
+---
+name: Scribere
+description: Markdown notes for the Linux desktop, in calm tonal surfaces that follow the system theme.
+colors:
+  primary: "#D0BCFF"
+  on-primary: "#381E72"
+  surface: "#1D1B20"
+  container: "#141218"
+  container-high: "#2B2930"
+  container-highest: "#36343B"
+  on-surface: "#E6E0E9"
+  on-surface-variant: "#C9C4CE"
+  secondary-container: "#38334A"
+  destructive: "#F2B8B5"
+typography:
+  title:
+    fontFamily: "JetBrainsMono Nerd Font Propo, sans-serif"
+    fontSize: "19px"
+    fontWeight: 800
+  editor-title:
+    fontFamily: "JetBrainsMono Nerd Font Propo, sans-serif"
+    fontSize: "22px"
+    fontWeight: 800
+  body:
+    fontFamily: "JetBrainsMono Nerd Font Propo, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
+  editor:
+    fontFamily: "JetBrainsMono Nerd Font Propo, sans-serif"
+    fontSize: "16px"
+    fontWeight: 400
+  label:
+    fontFamily: "JetBrainsMono Nerd Font Propo, sans-serif"
+    fontSize: "12px"
+    fontWeight: 600
+rounded:
+  inner: "8px"
+  sm: "14px"
+  md: "22px"
+  lg: "32px"
+spacing:
+  xs: "4px"
+  sm: "8px"
+  md: "16px"
+  lg: "24px"
+components:
+  fab:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    rounded: "{rounded.lg}"
+    height: "64px"
+    padding: "0 24px"
+  fab-hover:
+    rounded: "{rounded.md}"
+  tonal-circle:
+    backgroundColor: "{colors.container-high}"
+    textColor: "{colors.on-surface}"
+    rounded: "18px"
+    size: "36px"
+  tonal-circle-checked:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    rounded: "{rounded.sm}"
+  note-row-selected:
+    backgroundColor: "{colors.secondary-container}"
+    textColor: "{colors.on-surface}"
+    rounded: "0"
+    padding: "12px 20px"
+  search:
+    backgroundColor: "{colors.container-highest}"
+    textColor: "{colors.on-surface}"
+    rounded: "24px"
+    height: "48px"
+  editor-card:
+    backgroundColor: "{colors.surface}"
+    rounded: "0"
+---
 
-The UI choices behind this config, and the reasons for them. Token values live in `config/Theme.qml`; icon mapping in `config/Glyphs.qml`. Screenshots are in `docs/screenshots/`.
+# Design System: Scribere
 
-## Concept
+## Overview
 
-One surface, many states. Everything lives in a single black shape hanging from the top edge of the screen, in the spirit of Boring Notch and the Dynamic Island. The shape changes size and content instead of spawning separate windows, so the shell feels like one object that breathes rather than a set of popups.
+**Creative North Star: "The Quiet Tonal Desk"**
 
-The look is Material 3 Expressive: very rounded shapes, tonal colour, big touch-friendly targets, and motion with a little overshoot. It is used on top of a black base so that the notch merges with the screen edge and wallpaper stays the star.
+Scribere is a calm desk of flat, same-material panes. Nothing casts a shadow; the navigation column, the note list, and the editor differ only in how light they are, and the panes meet edge to edge (an Inkdrop-like layout). Controls are generous pills and a little playful, but they move only when you touch them. At rest the app is still, so the note you are writing is the loudest thing on screen.
 
-## The shape
+Every colour is derived from the user's GTK/libadwaita theme (or one of the built-in themes), so the app sits natively among the user's other apps and survives theme changes live. Material 3 Expressive supplies the shape language (pills, squircles, springy morphing); the system supplies the palette.
 
-- **Notch silhouette.** Concave "ears" at the top corners flow into the screen edge, and the bottom corners are rounded. The silhouette is one path (`Notch.qml`), recomputed from width, height and two radii, so every size is the same shape and not a scaled picture.
-- **Radii follow the state.** Idle uses small radii (top 8, bottom 14), so it reads as a pill. Messages and notifications use medium ones (16 / 26). The open notch uses large ones (24 / 34), which echo the rounded cards inside it.
-- **Near-black fill.** The notch colour is a barely tinted black (`tone(0.12, 0.035)`), not pure black. It stays dark enough to merge with a hardware notch or a dark bezel, while still belonging to the palette.
-- **Click-through window.** The layer-shell window is larger than any state (960 × 620) and uses an input mask, so the empty area never blocks clicks. The mask is the shape plus a few forgiving pixels.
-- **Rounded screen corners.** An optional overlay rounds all four corners of every screen in the notch colour, so the screen and the notch share one visual language.
+The system rejects Electron-style custom chrome, hard borders, drop shadows, and neon or gradient decoration.
 
-## States
+**Key Characteristics:**
+- Depth by lightness steps only: surface, container, high, highest; a single 6% hairline separates note rows.
+- Flat, edge-to-edge panes (radius 0); controls use pill radii (8 / 14 / 22 / 32px, or full pill) and morph shape on hover and press.
+- One proportional font (JetBrainsMono Nerd Font Propo) for text and icons.
+- Colours always derived from the active theme, never hard-coded in components.
+- Motion only in response to interaction.
 
-| State | Size | Content |
-| --- | --- | --- |
-| Idle | content-sized, 34 high | workspace chip, album art, optional date / clock, status icons, battery |
-| Message | about 250–320 wide, 56 high | round icon + text, and a slider for volume and brightness |
-| Notification | 440 wide, 60 or 108 high | icon, text, two dismiss buttons, optional action buttons |
-| Open | per tab, from 600 × 260 to 920 × 580 | tab bar + tab content |
+## Colors
 
-- **Sizes are per tab.** Each tab gets the room it needs (Power is small, Calendar is large) instead of one fixed panel, so small tabs do not feel empty.
-- **Content cross-fades, the shape springs.** The shape resizes with a spring while the old content fades out and the new one fades in. This hides layout jumps and keeps the motion readable.
-- **Idle width adapts.** Both sides of the idle notch take the width of the wider one, so the centre text always sits in the middle with a clear gap and the icons never touch it.
-- **Priority.** Open beats notification, which beats message, which beats idle. Only one thing is shown at a time.
+A theme-relative tonal palette: one accent, one destructive colour, and neutrals mixed from the window foreground and background. The hex values in the frontmatter are the Material Dark preset, shown as a reference instance; the real values are formulas over the active theme.
 
-## Colour
+### Primary
+- **Accent Lilac** (#D0BCFF in Material Dark; theme `accent_bg_color`): the extended FAB, checked toggles, focused search outline, task progress fill, syntax keywords.
 
-- **One seed hue.** The whole palette is derived from a single hue (`Settings.hue`) with fixed saturation and lightness per role. Changing the accent in Settings recolours everything consistently.
-- **Roles, not colours.** Components ask for roles (`primary`, `primaryContainer`, `surfaceContainerHigh`, `tertiary`, and so on), never raw values. Foreground roles end in `Fg`, because a property name starting with `on` is read by QML as a signal handler.
-- **Surface ladder.** Four container levels (`Low`, normal, `High`, `Highest`) separate cards from the notch without borders or shadows. Depth is shown by lightness only.
-- **Semantic accents.**
-  - `primary`: selected and active things (active tab, toggled-on buttons, progress, now-playing).
-  - `tertiary`: calendar and "ambient" state (next-event card, caffeine).
-  - `error`: destructive or alarming (power off, delete, muted mic, low battery, critical notification).
-  - Battery uses its own scale: green while charging, `primary` when full, `error` when low, neutral otherwise.
-- **Dark only.** There is no light theme. A black notch on a light wallpaper still looks intentional, and a second theme would double the testing.
+### Neutral
+- **Window Dusk** (#141218; theme `window_bg_color`): the window and sidebar background, the `container` tone.
+- **Editor Surface** (#1D1B20; `view_bg` mixed 5% toward foreground): the editor card.
+- **Raised Dusk / High** (window bg mixed 8% toward foreground): tonal buttons, tag chips, current-line highlight (9%).
+- **Raised Dusk / Highest** (13%): search field, pressed or hovered tonal buttons.
+- **Quiet Ink** (foreground mixed 20% toward background): secondary text, counts, snippets.
+- **Selected Tint** (window bg mixed 28% toward accent): the selected note row.
+- **Outline** (foreground mixed 55% toward background): dimmed markup characters.
 
-## Typography and icons
+### Semantic
+- **Destructive** (`destructive_bg_color`): delete confirmation tint (alpha 0.25 to 0.3).
+- **Alert tones**: note / tip / important / warning / caution mix blue_3 / green_3 / purple_3 / orange_3 / red_3 into foreground (60%) and background (20%).
+- **Syntax**: comment (fg 45% toward bg), string (green 55%), number (orange 60%), function (blue 55%), type (purple 55%).
 
-- **JetBrainsMono Nerd Font Propo** for all text. The proportional variant keeps letter spacing natural while keeping the monospaced character the user already has on their system.
-- **Material Design Icons** from the same font, so there is no second font to install. Components still ask for Material-style names (`home`, `bolt`), and `Glyphs.qml` translates them to code points. Swapping an icon is a one-line change.
-- **Size scale.** Body 14, secondary 12, captions 10–11, headings 15–19, icons 18–24 (up to 44 for empty states).
-- **No filled/outlined switch.** The font has no variable fill axis, so selected state is shown with colour and shape, not by filling the icon.
+### Named Rules
+**The Theme-Relative Rule.** Never write a literal colour in component styles; derive it with `mix()` or `alpha()` from the theme's named colours.
+**The One Accent Rule.** The accent marks only the primary action, the checked state, and focus. Everything else is tonal.
 
-## Shape language
+## Typography
 
-- **Everything is a pill or a squircle.** Buttons, fields, switches and list rows are fully rounded. Cards use 18–28 px radii (`radiusMedium`, `radiusLarge`).
-- **Toggles morph.** A toggle button is a rounded pill at rest and a tighter rounded square when on. Pressing squashes the radius further. This is the main Expressive trait of the design: state is readable from the shape before the colour.
-- **Album art morphs too.** The cover is a rounded square while paused and rounder while playing. Corners are clipped with a mask, because a plain `clip` only clips to rectangles.
-- **Workspaces.** The active workspace is a wide pill, the others are circles, and occupied ones are tinted. The row shrinks its circles to fit rather than overflowing.
-- **Power profile.** One segmented control with a sliding highlight. Only the selected segment shows its label and is wider, so the longest label ("Performance") never touches the edge.
+**Font:** JetBrainsMono Nerd Font Propo, with sans-serif fallback. One family does text and Material Design Icons (glyphs at 18px); a symbolic-icon fallback applies when the font is missing.
 
-## Expressive pass (end-4 inspired)
+### Hierarchy
+- **Title** (800, 19px): sidebar title.
+- **Editor title** (800, 22px): note title above the text.
+- **Group header** (800, 15px): note list groups.
+- **Body / UI** (400 to 700, 14px): rows, buttons, search.
+- **Editor** (400, 16px): note text; math labels 16px italic, display math 20px.
+- **Label** (500 to 700, 12px): counts, dates, snippets, section labels, chips (11px for tag chips).
 
-- **Bigger shapes.** Scale is 14 / 22 / 32 / 40 (`radiusSmall` to `radiusXLarge`), plus `radiusInner` (8) for pressed and connected-group edges.
-- **Lighter tonal ladder.** Container surfaces are about 2 lightness points brighter, so cards read against the black notch.
-- **Type scale.** `Txt.role` (`label`, `body`, `title`, `headline`) with tokens in `Theme`. Section labels are sentence case, not spaced caps.
-- **Wavy progress.** `WavySlider` draws the played part as a sine wave while music plays, flat when paused, with a gapped handle pill.
-- **Tab track.** Tabs sit in a tonal pill track, and the active tab is `primaryContainer`.
-- **Switch.** The thumb carries a check or close icon and stretches on press.
-
-## Motion
-
-- **Springs for size and position.** The notch, tab pills, switches, workspace pills and toggle radii use spring animations with slight overshoot (`springBouncy`: stiffness 3.4, damping 0.30). Softer springs (`springSoft`) are used where bounce would look silly, like the album art corners.
-- **Emphasised easing for colour and opacity.** Fades and colour changes use short eased animations (150–300 ms). Springs on opacity or colour look wrong, so they are not used there.
-- **Press feedback.** Buttons scale to about 0.96 on press and lose some corner radius. The workspace chip bounces on workspace change.
-- **Live feedback.** An equaliser animates while music plays and the sync icon spins while the calendar loads. Nothing else moves on its own, so motion always means something.
-- **Restraint.** Nothing animates while the notch is hidden or idle, apart from the clock timer and the equaliser.
+Labels use sentence case. Weight carries hierarchy more than size.
 
 ## Layout
 
-- **Header + body.** Every open tab shares a header: tab pills on the left, status on the right (caffeine, mic, battery, date and clock, pin). The body is below.
-- **Tab bar.** Icons only, except the active tab, which expands to show its label. This keeps eight tabs in a narrow bar and still names where you are.
-- **Home** is a user-editable grid (8 columns, up to 6 rows, 82 × 66 cells with 8 px gaps), so the 8 px rhythm holds however it is rearranged. Edit mode dims the widgets, outlines each one, and shows a ghost of the snapped drop spot, green-tinted when it fits and red when it collides. The default is a two-column dashboard. Left: the media card. Right: workspaces and tray, five equal toggles, the power-profile control, the next event. The player takes the left because it is the most visual element, and the right side is dense but regular.
-- **Equal weights.** Toggles share the width equally (`preferredWidth` set to the same value), so labels of different lengths do not make tiles of different sizes.
-- **Spacing.** An 8 px base grid: 8 between related items, 10–12 between groups, 12–14 around cards and panels. Right and left margins are the same everywhere, and the tab content has extra room at the bottom to clear the rounded corners.
-- **Compact notifications.** The peek uses a 40 px icon, tight text and 28–32 px buttons. It is a glance, not a card, so it stays slim.
+An 8px grid. A navigation column (workspaces), a notes list, and the editor, edge to edge with no margins or radii on the panes, and resizable column widths that persist (4px drag handles, accent tint on hover). Hit targets are at least 32px; toolbar controls are 36px, form controls and chips 48px. Note rows have 12px 20px padding and no margin.
 
-## Interaction
+## Elevation & Depth
 
-- **Hover opens, leaving closes.** Opening takes 140 ms of hover and closing takes 380 ms without it, so brushing past the top edge does nothing and a small slip does not close the panel. The hover handler sits on the window root so buttons and lists inside the notch still count as hover.
-- **Open on Home.** Hovering always lands on Home (optional), because the same place every time builds muscle memory. Keybinds go straight to the tab they name.
-- **Pin.** The pin button keeps the notch open. Keyboard and IPC opens are sticky, and a click outside or Escape closes them.
-- **Keyboard first where typing happens.** Apps and Clipboard focus their search field on open, with arrows to move and Enter to choose. The Power tab has arrow, Tab, Enter, Space and 1–4 shortcuts, with a visible focus ring.
-- **Confirm destructive actions.** Log out, reboot and power off need a second press within three seconds. The button turns into a "Tap to confirm" state instead of opening a dialog.
-- **Two ways to dismiss a notification.** The eye-off button hides the peek but keeps the notification in the list. The bin removes it completely. A peek does not time out while the pointer is on it.
-- **Autohide.** The idle notch slides almost out of view and leaves a 6 px strip, so the top edge is still a hover target.
-- **Custom messages.** The caffeine and microphone texts are user-written, because a status message is more useful when it says what the user meant.
+Flat with tonal layering, no shadows. Depth steps: window container, then editor surface, then high, then highest for interactive fills. Popovers use `popover_bg_color` (window bg mixed 8% toward foreground).
 
-## Calendar
+## Shapes
 
-- **Same grammar as Google Calendar.** Week columns, an all-day strip, an hourly grid, a red "now" line, and overlapping events laid out in side-by-side lanes. Familiar structure makes a small panel easy to read.
-- **Event colour is data.** Events use their Google calendar colour with black or white text chosen by luminance. This is the only place where the palette is not the theme's.
-- **Create button.** A floating button at the bottom right, over the grid, like Google Calendar. Clicking an empty slot also creates an event at that hour.
-- **Overlay editor.** Editing covers the grid, not a new window, so the notch keeps its size and the user keeps their place.
+Panes are square (radius 0). Controls are pills or squircles: radius scale 8 / 14 / 22 / 32 (popovers up to 32), or a full half-height pill. Segmented groups use asymmetric ends (24px outer, 8px inner). Shapes tighten on hover and press, and the pressed state scales to 0.96.
 
-## Accessibility and limits
+## Components
 
-- Text colours are chosen from the same tonal family as their backgrounds, with `Fg` roles at about 88–92% lightness on dark surfaces for high contrast.
-- Hit targets are at least 32 px, and most are 38–48 px.
-- There is no screen-reader support (Quickshell does not expose it), and no light theme.
-- Reduced-motion is not handled: springs always play.
+### FAB (New note)
+Extended pill, accent fill, 64px tall, 32px radius, bold 14px label. Hover tightens to 22px with a slightly lighter fill; press tightens to 14px and scales to 0.96.
+
+### Tonal Circle Buttons
+36px round buttons (30px-class `mini` raised to 32px) on container-high, for toolbar actions (format, view mode, workspace, trash). Hover goes to the highest tone and a 10px radius; press 8px; checked uses the accent with a 10px radius. Delete shows a destructive pill asking for a second press.
+
+### Note Row
+Square, full-width, 12px 20px padding, separated by a 1px hairline (foreground alpha 0.06). Hover: foreground alpha 0.07. Selected: secondary container tint. Title 14px/700, time 12px/600 (accent text, on-container colour when selected), snippet 12px in Quiet Ink, optional task progress bar (6px, fully rounded).
+
+### Search Field
+Highest-tone fill, 24px radius, 48px tall, no border; a 2px accent outline appears on focus.
+
+### Chips and Tags
+Workspace chips and nav rows are full-height pills (44px nav rows, 22px radius); tag chips 12px radius, 12px/600 text on container-high; backlink chips 16px radius that tighten on hover.
+
+### Popovers (completion, selection toolbar, menus)
+Window-tinted surface, 22 to 28px radius with 6 to 8px padding; items 16px radius, 24px minimum height.
+
+### Editor
+Markdown is styled in place; markup dims to Outline and hides away from the cursor in live preview. Task markers become clickable checkboxes (14px, 5px radius). Inline code uses the tertiary container tint; images get 8px radius.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** derive every colour from the theme's named colours with `mix()` or `alpha()`.
+- **Do** separate panes by lightness step; the only line allowed is the 6% hairline between note rows and the table cell borders in rendered markdown.
+- **Do** use the springy ease `cubic-bezier(0.34, 1.56, 0.64, 1)` (300ms) for shape changes and `cubic-bezier(0.2, 0, 0, 1)` (200ms) for colour and opacity.
+- **Do** keep hit targets at least 32px, mostly 48px, on the 8px grid.
+- **Do** make hover tighten the radius, press tighten further and scale to 0.96.
+
+### Don't:
+- **Don't** add borders or box shadows for depth, or round the panes.
+- **Don't** hard-code hex colours in component styles.
+- **Don't** animate anything that the user did not touch.
+- **Don't** add custom window chrome or decoration that fights the system look.
+- **Don't** use the accent for anything but primary action, checked state, and focus.

@@ -464,6 +464,7 @@ menubutton.ws-pill > button:hover { border-radius: 10px; }
 .tag-chip-row { font-size: 11px; padding: 1px 8px; color: @m3_accent_text; }
 .ws-tag { font-size: 11px; font-weight: 700; padding: 1px 9px; border-radius: 10px; background: @m3_container_high; }
 .note-row-time { color: @m3_accent_text; }
+list.notes-list > row:selected .note-row-time { color: @m3_on_secondary_container; }
 .note-row-tasks { font-size: 12px; font-weight: 600; color: @m3_on_surface_variant; }
 progressbar.task-bar trough { min-height: 6px; min-width: 36px; border-radius: 3px; background: @m3_container_highest; }
 progressbar.task-bar progress { min-height: 6px; border-radius: 3px; background: @m3_primary; }
@@ -496,7 +497,7 @@ button.tonal-circle:hover,
 menubutton.tonal-circle > button:hover,
 menubutton.tonal-circle > button:checked,
 button.tonal-circle:checked { border-radius: 10px; }
-button.tonal-circle.mini { min-width: 30px; min-height: 30px; border-radius: 15px; }
+button.tonal-circle.mini { min-width: 32px; min-height: 32px; border-radius: 16px; }
 button.tonal-circle .glyph,
 menubutton.tonal-circle .glyph,
 .mode-btn .glyph { font-size: 15px; }
@@ -505,7 +506,7 @@ button.mode-btn { min-width: 36px; min-height: 36px; padding: 0 10px; }
 .fmt-group > .mode-btn:first-child { border-radius: 18px 6px 6px 18px; }
 .fmt-group > .mode-btn:last-child  { border-radius: 6px 18px 18px 6px; }
 .fmt-group > .mode-btn:not(:first-child):not(:last-child) { border-radius: 6px; }
-menubutton.ws-pill > button { min-height: 30px; padding: 0 12px; font-size: 12px; }
+menubutton.ws-pill > button { min-height: 32px; padding: 0 12px; font-size: 12px; }
 
 /* ---------- alignment + compact menus ---------- */
 .fmt-group.mode-group { margin-bottom: 0; }
@@ -520,9 +521,9 @@ button.ws-row .glyph { font-size: 15px; }
 
 .vim-mode { font-size: 11px; font-weight: 800; padding: 2px 10px; border-radius: 10px; background: @m3_primary; color: @m3_on_primary; }
 .vim-mode.vim-normal { background: @m3_primary; color: @m3_on_primary; }
-.vim-mode.vim-insert { background: #2e9e5b; color: #ffffff; }
-.vim-mode.vim-visual { background: #e0902a; color: #1c1200; }
-.vim-mode.vim-vline  { background: #c2477d; color: #ffffff; }
+.vim-mode.vim-insert { background: @success_color; color: @window_bg_color; }
+.vim-mode.vim-visual { background: @warning_color; color: @window_bg_color; }
+.vim-mode.vim-vline  { background: mix(@destructive_color, @accent_color, 0.5); color: @window_bg_color; }
 
 /* ---------- resizable pane handles ---------- */
 paned > separator,
