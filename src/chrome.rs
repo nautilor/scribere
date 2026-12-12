@@ -172,6 +172,13 @@ pub fn build_gutter(view: &gtk::TextView, relative: Rc<std::cell::Cell<bool>>) -
             if y > vis.y() + vis.height() {
                 break;
             }
+            // lines with hidden markup (code fences) collapse to nothing: no number, no overlap
+            if h < 8 {
+                if !iter.forward_line() {
+                    break;
+                }
+                continue;
+            }
             // relative mode: distance from the cursor line, the cursor line shows its real number
             let n = if relative.get() && iter.line() != cursor {
                 (iter.line() - cursor).abs().to_string()

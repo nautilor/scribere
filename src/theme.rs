@@ -51,7 +51,6 @@ const STYLE: &str = r#"
 .notes-window {
   background: @m3_container;
   color: @m3_on_surface;
-  font-family: "JetBrainsMono Nerd Font Propo", sans-serif;
   font-size: 14px;
 }
 .glyph { font-family: "JetBrainsMono Nerd Font Propo"; font-size: 18px; }
@@ -77,17 +76,16 @@ searchentry.m3-search image { color: @m3_on_surface_variant; }
 
 list.notes-list { background: transparent; }
 list.notes-list > row {
-  border-radius: 22px;
-  margin: 4px 8px;
-  padding: 8px 16px;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              background-color 200ms cubic-bezier(0.2, 0, 0, 1);
+  border-radius: 0;
+  margin: 0;
+  padding: 12px 20px;
+  border-bottom: 1px solid alpha(@m3_on_surface, 0.06);
+  transition: background-color 200ms cubic-bezier(0.2, 0, 0, 1);
 }
 list.notes-list > row:hover { background: alpha(@m3_on_surface, 0.07); }
 list.notes-list > row:selected {
   background: @m3_secondary_container;
   color: @m3_on_secondary_container;
-  border-radius: 32px;
 }
 .group-header {
   font-size: 15px;
@@ -157,26 +155,22 @@ button.fab:hover  { background: mix(@m3_primary, @m3_on_primary, 0.12); border-r
 button.fab:active { background: mix(@m3_primary, @m3_on_primary, 0.2); border-radius: 14px; transform: scale(0.96); }
 
 /* ---------- editor card ---------- */
-.editor-card {
-  background: @m3_surface;
-  border-radius: 40px;
-  margin: 12px 12px 12px 4px;
-}
+.editor-card { background: @m3_surface; }
 .editor-date { font-size: 12px; font-weight: 500; color: @m3_on_surface_variant; }
 
 button.tonal-circle,
 menubutton.tonal-circle > button {
-  min-width: 48px;
-  min-height: 48px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0;
-  border-radius: 24px;
+  border-radius: 18px;
   border: none;
   background-image: none;
   background: @m3_container_high;
   color: @m3_on_surface;
   box-shadow: none;
   font-weight: 700;
-  font-size: 15px;
+  font-size: 14px;
   transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
               transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
               background-color 200ms cubic-bezier(0.2, 0, 0, 1),
@@ -192,21 +186,21 @@ button.tonal-circle:disabled,
 menubutton.tonal-circle > button:disabled { opacity: 0.38; }
 button.tonal-circle.danger:hover { background: alpha(@destructive_bg_color, 0.2); color: @destructive_color; }
 button.tonal-circle.danger.confirming {
-  padding: 0 24px;
+  padding: 0 14px;
   background: alpha(@destructive_bg_color, 0.3);
   color: @destructive_color;
-  border-radius: 24px;
+  border-radius: 18px;
 }
 
 .gutter { color: @m3_outline; background: transparent; }
 textview.note-text border { background: transparent; }
 textview.preview-text, textview.preview-text text { background: transparent; color: @m3_on_surface; }
-textview.preview-text { font-size: 16px; }
+textview.preview-text { font-size: 16px; font-family: "JetBrainsMono Nerd Font Propo", monospace; }
 textview.note-text, textview.note-text text { background: transparent; color: @m3_on_surface; }
-textview.note-text { font-size: 16px; }
+textview.note-text { font-size: 16px; font-family: "JetBrainsMono Nerd Font Propo", monospace; }
 .md-table {
   border: 1px solid alpha(@m3_outline, 0.5);
-  border-radius: 10px;
+  border-radius: 8px;
   margin: 4px 0;
 }
 .md-cell { padding: 10px 18px; border-right: 1px solid alpha(@m3_outline, 0.4); border-bottom: 1px solid alpha(@m3_outline, 0.4); }
@@ -238,8 +232,8 @@ textview.note-text text selection { background: alpha(@m3_primary, 0.28); }
 /* ---------- formatting popover ---------- */
 popover.m3-popover > contents {
   background: @m3_container_high;
-  border-radius: 32px;
-  padding: 12px;
+  border-radius: 22px;
+  padding: 8px;
   border: none;
   box-shadow: none;
 }
@@ -301,9 +295,10 @@ button.ws-row {
   border: none;
   box-shadow: none;
   background-image: none;
-  border-radius: 22px;
-  min-height: 48px;
-  padding: 0 16px;
+  border-radius: 16px;
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 14px;
   font-weight: 600;
 }
 button.ws-row:hover { background: alpha(@m3_on_surface, 0.08); }
@@ -334,7 +329,7 @@ button.swatch {
   background-image: none;
   transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-button.swatch:hover { border-radius: 10px; }
+button.swatch:hover { border-radius: 8px; }
 button.swatch:checked { outline: 3px solid @m3_on_surface; outline-offset: 2px; }
 button.icon-pick {
   min-width: 48px;
@@ -379,7 +374,7 @@ button.ws-delete:hover { background: alpha(@destructive_bg_color, 0.2); }
 button.ws-delete.confirming { background: alpha(@destructive_bg_color, 0.3); }
 
 /* ---------- completion popup + selection toolbar ---------- */
-popover.completion > contents { padding: 6px; border-radius: 24px; }
+popover.completion > contents { padding: 6px; border-radius: 22px; }
 list.comp-list { background: transparent; }
 list.comp-list > row {
   border-radius: 16px;
@@ -391,7 +386,7 @@ list.comp-list > row {
 list.comp-list > row:hover { background: alpha(@m3_on_surface, 0.07); }
 list.comp-list > row:selected { background: @m3_secondary_container; color: @m3_on_secondary_container; }
 .comp-hint { font-size: 12px; font-weight: 500; color: @m3_on_surface_variant; }
-popover.sel-toolbar > contents { padding: 6px; border-radius: 28px; }
+popover.sel-toolbar > contents { padding: 6px; border-radius: 22px; }
 popover.sel-toolbar .fmt-btn { min-width: 40px; min-height: 40px; padding: 0; }
 
 /* ---------- backlinks ---------- */
@@ -410,7 +405,7 @@ button.backlink-chip {
   font-weight: 600;
   transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 200ms cubic-bezier(0.2, 0, 0, 1);
 }
-button.backlink-chip:hover { background: @m3_secondary_container; border-radius: 10px; }
+button.backlink-chip:hover { background: @m3_secondary_container; border-radius: 8px; }
 list.palette-list > row { padding: 10px 14px; }
 
 /* ---------- three-pane layout (navigation | note list | editor) ---------- */
@@ -418,7 +413,7 @@ list.palette-list > row { padding: 10px 14px; }
 button.nav-row {
   min-height: 44px;
   padding: 0 14px;
-  border-radius: 22px;
+  border-radius: 8px;
   border: none;
   box-shadow: none;
   background-image: none;
@@ -429,101 +424,74 @@ button.nav-row {
   transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
               background-color 200ms cubic-bezier(0.2, 0, 0, 1);
 }
-button.nav-row:hover   { background: alpha(@m3_on_surface, 0.07); border-radius: 14px; }
+button.nav-row:hover   { background: alpha(@m3_on_surface, 0.07); }
 button.nav-row:checked { background: @m3_secondary_container; color: @m3_on_secondary_container; }
 .nav-count { font-size: 12px; font-weight: 600; color: @m3_on_surface_variant; }
 button.nav-row:checked .nav-count { color: @m3_on_secondary_container; }
 
-.list-card {
-  background: mix(@window_bg_color, @window_fg_color, 0.035);
-  border-radius: 32px;
-  margin: 12px 4px 12px 8px;
-}
+.list-card { background: mix(@window_bg_color, @window_fg_color, 0.035); }
 button.tonal-circle.mini { min-width: 36px; min-height: 36px; border-radius: 18px; padding: 0; }
 button.tonal-circle.accent { background: @m3_primary; color: @m3_on_primary; }
 button.tonal-circle.accent:hover { background: mix(@m3_primary, @m3_on_primary, 0.12); }
 
 .meta-row { padding: 4px 20px 8px 20px; }
 menubutton.ws-pill > button {
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 18px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
   border: none;
   box-shadow: none;
   background-image: none;
   background: @m3_container_high;
   color: @m3_on_surface;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 200ms cubic-bezier(0.2, 0, 0, 1);
 }
-menubutton.ws-pill > button:hover { border-radius: 10px; }
-.tag-chip { font-size: 12px; font-weight: 600; padding: 2px 10px; min-height: 0; border-radius: 12px; background: @m3_container_high; color: @m3_on_surface; border: none; box-shadow: none; }
+menubutton.ws-pill > button:hover { border-radius: 8px; }
+.tag-chip { font-size: 12px; font-weight: 600; padding: 2px 10px; min-height: 0; border-radius: 14px; background: @m3_container_high; color: @m3_on_surface; border: none; box-shadow: none; }
 .tag-chip:hover { background: @m3_container_highest; }
 .image-unused { color: @warning_color; }
-.tag-chip-row { font-size: 11px; padding: 1px 8px; color: @m3_accent_text; }
-.ws-tag { font-size: 11px; font-weight: 700; padding: 1px 9px; border-radius: 10px; background: @m3_container_high; }
+.tag-chip-row { font-size: 12px; padding: 1px 8px; color: @m3_accent_text; }
+.ws-tag { font-size: 12px; font-weight: 700; padding: 1px 9px; border-radius: 8px; background: @m3_container_high; }
 .note-row-time { color: @m3_accent_text; }
 list.notes-list > row:selected .note-row-time { color: @m3_on_secondary_container; }
 .note-row-tasks { font-size: 12px; font-weight: 600; color: @m3_on_surface_variant; }
 progressbar.task-bar trough { min-height: 6px; min-width: 36px; border-radius: 3px; background: @m3_container_highest; }
 progressbar.task-bar progress { min-height: 6px; border-radius: 3px; background: @m3_primary; }
-list.notes-list > row { padding: 10px 14px; }
 
 /* ---------- flatter, Inkdrop-like panes ---------- */
-.list-card { margin: 0; border-radius: 0; }
-.editor-card { margin: 0; border-radius: 0; }
-list.notes-list > row,
-list.notes-list > row:hover,
-list.notes-list > row:selected {
-  margin: 0;
-  border-radius: 0;
-  padding: 12px 20px;
-}
-list.notes-list > row { border-bottom: 1px solid alpha(@m3_on_surface, 0.06); }
-button.nav-row, button.nav-row:hover { border-radius: 10px; }
 .list-title-box { margin: 0 8px; }
 .editor-title { font-size: 22px; font-weight: 800; margin: 6px 20px 0 20px; }
 
-/* ---------- compact toolbar controls ---------- */
-button.tonal-circle,
-menubutton.tonal-circle > button {
-  min-width: 36px;
-  min-height: 36px;
-  border-radius: 18px;
-  font-size: 13px;
-}
-button.tonal-circle:hover,
-menubutton.tonal-circle > button:hover,
-menubutton.tonal-circle > button:checked,
-button.tonal-circle:checked { border-radius: 10px; }
-button.tonal-circle.mini { min-width: 32px; min-height: 32px; border-radius: 16px; }
+/* ---------- toolbar glyphs, mode switch ---------- */
 button.tonal-circle .glyph,
 menubutton.tonal-circle .glyph,
 .mode-btn .glyph { font-size: 15px; }
-button.tonal-circle.danger.confirming { padding: 0 14px; }
 button.mode-btn { min-width: 36px; min-height: 36px; padding: 0 10px; }
-.fmt-group > .mode-btn:first-child { border-radius: 18px 6px 6px 18px; }
-.fmt-group > .mode-btn:last-child  { border-radius: 6px 18px 18px 6px; }
-.fmt-group > .mode-btn:not(:first-child):not(:last-child) { border-radius: 6px; }
-menubutton.ws-pill > button { min-height: 32px; padding: 0 12px; font-size: 12px; }
+.fmt-group > .mode-btn:first-child { border-radius: 18px 8px 8px 18px; }
+.fmt-group > .mode-btn:last-child  { border-radius: 8px 18px 18px 8px; }
+.fmt-group > .mode-btn:not(:first-child):not(:last-child) { border-radius: 8px; }
 
 /* ---------- alignment + compact menus ---------- */
 .fmt-group.mode-group { margin-bottom: 0; }
-popover.m3-popover > contents { padding: 8px; border-radius: 22px; }
-button.ws-row {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 16px;
-  font-size: 13px;
-}
 button.ws-row .glyph { font-size: 15px; }
 
-.vim-mode { font-size: 11px; font-weight: 800; padding: 2px 10px; border-radius: 10px; background: @m3_primary; color: @m3_on_primary; }
+.vim-mode { font-size: 12px; font-weight: 800; padding: 2px 10px; border-radius: 8px; background: @m3_primary; color: @m3_on_primary; }
 .vim-mode.vim-normal { background: @m3_primary; color: @m3_on_primary; }
 .vim-mode.vim-insert { background: @success_color; color: @window_bg_color; }
 .vim-mode.vim-visual { background: @warning_color; color: @window_bg_color; }
 .vim-mode.vim-vline  { background: mix(@destructive_color, @accent_color, 0.5); color: @window_bg_color; }
+
+/* ---------- keyboard focus + disabled, shared by every pill control ---------- */
+button.fab:focus-visible, button.tonal-circle:focus-visible, menubutton.tonal-circle > button:focus-visible,
+.fmt-btn:focus-visible, button.nav-row:focus-visible, button.ws-chip:focus-visible, button.ws-row:focus-visible,
+button.pill-primary:focus-visible, button.icon-pick:focus-visible, button.backlink-chip:focus-visible,
+.tag-chip:focus-visible, menubutton.ws-pill > button:focus-visible {
+  outline: 2px solid @m3_primary;
+  outline-offset: 2px;
+}
+button.fab:disabled, .fmt-btn:disabled, button.pill-primary:disabled, button.nav-row:disabled { opacity: 0.38; }
 
 /* ---------- resizable pane handles ---------- */
 paned > separator,
@@ -552,7 +520,7 @@ entry.find-entry {
   box-shadow: none;
   outline: 2px solid transparent;
   outline-offset: -2px;
-  font-size: 13px;
+  font-size: 14px;
 }
 entry.find-entry:focus-within { outline-color: @m3_primary; }
 "#;

@@ -122,7 +122,7 @@ A theme-relative tonal palette: one accent, one destructive colour, and neutrals
 
 ## Typography
 
-**Font:** JetBrainsMono Nerd Font Propo, with sans-serif fallback. One family does text and Material Design Icons (glyphs at 18px); a symbolic-icon fallback applies when the font is missing.
+**Fonts:** UI chrome uses the system UI font, so the app matches the desktop. The editor and rendered preview use JetBrainsMono Nerd Font Propo (monospace fallback), and the same font supplies Material Design Icons (glyphs at 18px); a symbolic-icon fallback applies when it is missing.
 
 ### Hierarchy
 - **Title** (800, 19px): sidebar title.
@@ -144,7 +144,7 @@ Flat with tonal layering, no shadows. Depth steps: window container, then editor
 
 ## Shapes
 
-Panes are square (radius 0). Controls are pills or squircles: radius scale 8 / 14 / 22 / 32 (popovers up to 32), or a full half-height pill. Segmented groups use asymmetric ends (24px outer, 8px inner). Shapes tighten on hover and press, and the pressed state scales to 0.96.
+Panes are square (radius 0). Controls are pills or squircles: radius scale 8 / 14 / 22 / 32 (popovers 22), or a full half-height pill. Type sizes stay on 12 / 14 / 15 / 16 / 19 / 22. Segmented groups use asymmetric ends (24px outer, 8px inner). Shapes tighten on hover and press, and the pressed state scales to 0.96.
 
 ## Components
 
@@ -152,7 +152,7 @@ Panes are square (radius 0). Controls are pills or squircles: radius scale 8 / 1
 Extended pill, accent fill, 64px tall, 32px radius, bold 14px label. Hover tightens to 22px with a slightly lighter fill; press tightens to 14px and scales to 0.96.
 
 ### Tonal Circle Buttons
-36px round buttons (30px-class `mini` raised to 32px) on container-high, for toolbar actions (format, view mode, workspace, trash). Hover goes to the highest tone and a 10px radius; press 8px; checked uses the accent with a 10px radius. Delete shows a destructive pill asking for a second press.
+36px round buttons (`mini` 32px; the distraction-free button is hidden by default, see Settings) on container-high, for toolbar actions (format, view mode, workspace, trash). Hover goes to the highest tone and a 10px radius; press 8px; checked uses the accent with a 10px radius. Delete shows a destructive pill asking for a second press.
 
 ### Note Row
 Square, full-width, 12px 20px padding, separated by a 1px hairline (foreground alpha 0.06). Hover: foreground alpha 0.07. Selected: secondary container tint. Title 14px/700, time 12px/600 (accent text, on-container colour when selected), snippet 12px in Quiet Ink, optional task progress bar (6px, fully rounded).

@@ -1153,14 +1153,21 @@ fn build_ui(app: &adw::Application) {
     let empty = adw::StatusPage::builder()
         .icon_name("document-edit-symbolic")
         .title("No note selected")
-        .description("Create a note to get started")
+        .description("Pick a note from the list, or start a new one")
         .build();
+    let empty_new = gtk::Button::builder()
+        .label("New note")
+        .halign(gtk::Align::Center)
+        .css_classes(["pill", "suggested-action"])
+        .build();
+    empty.set_child(Some(&empty_new));
     let stack = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).build();
     stack.add_named(&body, Some("editor"));
     stack.add_named(&empty, Some("empty"));
 
     let format_btn = gtk::MenuButton::builder()
         .child(&gtk::Label::new(Some("Aa")))
+        .tooltip_text("Text formatting")
         .popover(&build_format_popover(&buffer))
         .css_classes(["tonal-circle"])
         .valign(gtk::Align::Center)
@@ -1216,7 +1223,7 @@ fn build_ui(app: &adw::Application) {
         .build();
     let more_popover = gtk::Popover::builder().css_classes(["m3-popover"]).build();
     more_btn.set_popover(Some(&more_popover));
-    let top_confirm = gtk::Label::new(Some("Tap to confirm"));
+    let top_confirm = gtk::Label::new(Some("Click to confirm"));
     let top_content = gtk::Box::builder().spacing(8).halign(gtk::Align::Center).build();
     top_content.append(&icon(MDI_DELETE, "user-trash-symbolic"));
     top_content.append(&top_confirm);
@@ -1350,7 +1357,7 @@ fn build_ui(app: &adw::Application) {
     // --- note list pane ---
     let list_title = gtk::Label::builder().label("All notes").xalign(0.0).css_classes(["sidebar-title"]).build();
     let count = gtk::Label::builder().xalign(0.0).css_classes(["sidebar-count"]).build();
-    let search = gtk::SearchEntry::builder().placeholder_text("Filter").css_classes(["m3-search"]).build();
+    let search = gtk::SearchEntry::builder().placeholder_text("Search notes").css_classes(["m3-search"]).build();
     let new_btn = gtk::Button::builder()
         .child(&icon(MDI_PLUS, "list-add-symbolic"))
         .tooltip_text("New note (Ctrl+N)")
@@ -1453,7 +1460,7 @@ fn build_ui(app: &adw::Application) {
     let st0 = store::load_settings();
     let flags: HashMap<String, bool> = settings_ui::FLAGS
         .iter()
-        .map(|(k, _, _)| (k.to_string(), st0.get(&format!("ui.{k}")).is_none_or(|v| v == "true")))
+        .map(|(k, _, _)| (k.to_string(), st0.get(&format!("ui.{k}")).map_or(*k != "focus", |v| v == "true")))
         .collect();
     fn w<T: IsA<gtk::Widget>>(x: &T) -> gtk::Widget {
         x.clone().upcast()
@@ -1632,6 +1639,8 @@ fn build_ui(app: &adw::Application) {
     }
     {
         let ui = ui.clone();
+        let ui2 = ui.clone();
+        empty_new.connect_clicked(move |_| ui2.new_note());
         new_btn.connect_clicked(move |_| ui.new_note());
     }
     {

@@ -64,7 +64,8 @@ Write in **Markdown** and watch it style itself as you type.
 echo "fenced code blocks look like this"
 ```
 
-Use the **Aa** button to format, **Ctrl+N** for a new note.
+Use the **Aa** button to format and **Ctrl+N** for a new note.
+Press **Ctrl+K** for every command, or **Ctrl+F** to jump to a note.
 ````
 
 ---
