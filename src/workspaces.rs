@@ -63,7 +63,8 @@ pub fn css(list: &[Workspace]) -> String {
     for (i, c) in COLORS.iter().enumerate() {
         out.push_str(&format!(
             ".tag-chip.tagc-{i} {{ background: alpha({c}, 0.22); color: {c}; }}\n\
-             .tag-chip.tagc-{i}:hover {{ background: alpha({c}, 0.36); }}\n"
+             .tag-chip.tagc-{i}:hover {{ background: alpha({c}, 0.36); }}\n\
+             .tag-fg-{i} {{ color: {c}; }}\n"
         ));
     }
     for w in list {
@@ -127,6 +128,47 @@ impl Ui {
             self.ws_bar.append(&self.nav_row(Some(w), sel.as_deref() == Some(w.id.as_str()), n));
         }
         self.edit_ws_btn.set_visible(sel.is_some());
+        drop(notes);
+        self.rebuild_tag_bar();
+    }
+
+    /// Sidebar tag browser: every tag in use with its note count; click to filter by it.
+    pub fn rebuild_tag_bar(self: &Rc<Self>) {
+        while let Some(c) = self.tag_bar.first_child() {
+            self.tag_bar.remove(&c);
+        }
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for n in self.notes.borrow().iter() {
+            for t in &n.tags {
+                match counts.iter_mut().find(|(name, _)| name == t) {
+                    Some(c) => c.1 += 1,
+                    None => counts.push((t.clone(), 1)),
+                }
+            }
+        }
+        counts.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        self.tag_head.set_visible(!counts.is_empty());
+        let query = self.search.text().trim().to_lowercase();
+        for (tag, count) in counts {
+            let active = query == format!("#{tag}");
+            let content = gtk::Box::builder().spacing(12).build();
+            content.append(&gtk::Label::builder().label("#").css_classes(["tag-hash", &format!("tag-fg-{}", self.tag_color_index(&tag))]).build());
+            content.append(&gtk::Label::builder().label(&tag).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
+            content.append(&gtk::Label::builder().label(count.to_string()).css_classes(["nav-count"]).build());
+            let b = gtk::ToggleButton::builder().child(&content).active(active).css_classes(["nav-row"]).build();
+            let (ui, tag) = (self.clone(), tag.clone());
+            b.connect_clicked(move |_| {
+                let (ui, tag) = (ui.clone(), tag.clone());
+                glib::idle_add_local_once(move || {
+                    if ui.search.text().trim().to_lowercase() == format!("#{tag}") {
+                        ui.search.set_text("");
+                    } else {
+                        ui.filter_by_tag(&tag);
+                    }
+                });
+            });
+            self.tag_bar.append(&b);
+        }
     }
 
     /// Switch the sidebar to a workspace (`None` = all notes).

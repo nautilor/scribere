@@ -34,10 +34,9 @@ typography:
     fontSize: "12px"
     fontWeight: 600
 rounded:
-  inner: "8px"
-  sm: "14px"
-  md: "22px"
-  lg: "32px"
+  xs: "2px"
+  sm: "6px"
+  md: "8px"
 spacing:
   xs: "4px"
   sm: "8px"
@@ -47,30 +46,27 @@ components:
   fab:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
-    rounded: "{rounded.lg}"
-    height: "64px"
-    padding: "0 24px"
-  fab-hover:
     rounded: "{rounded.md}"
+    size: "32px"
   tonal-circle:
     backgroundColor: "{colors.container-high}"
     textColor: "{colors.on-surface}"
-    rounded: "18px"
-    size: "36px"
+    rounded: "{rounded.md}"
+    size: "32px"
   tonal-circle-checked:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
   note-row-selected:
     backgroundColor: "{colors.secondary-container}"
     textColor: "{colors.on-surface}"
     rounded: "0"
-    padding: "12px 20px"
+    padding: "8px 12px"
   search:
     backgroundColor: "{colors.container-highest}"
     textColor: "{colors.on-surface}"
-    rounded: "24px"
-    height: "48px"
+    rounded: "{rounded.md}"
+    height: "32px"
   editor-card:
     backgroundColor: "{colors.surface}"
     rounded: "0"
@@ -82,15 +78,16 @@ components:
 
 **Creative North Star: "The Quiet Tonal Desk"**
 
-Scribere is a calm desk of flat, same-material panes. Nothing casts a shadow; the navigation column, the note list, and the editor differ only in how light they are, and the panes meet edge to edge (an Inkdrop-like layout). Controls are generous pills and a little playful, but they move only when you touch them. At rest the app is still, so the note you are writing is the loudest thing on screen.
+Scribere is a calm desk of flat, same-material panes. Nothing casts a shadow; the navigation column, the note list, and the editor differ only in how light they are, and the panes meet edge to edge (an Inkdrop-like layout). Controls are small, quiet rounded rectangles in the spirit of Obsidian: dense, scannable, and fast. Motion is brief and functional. At rest the app is still, so the note you are writing is the loudest thing on screen.
 
-Every colour is derived from the user's GTK/libadwaita theme (or one of the built-in themes), so the app sits natively among the user's other apps and survives theme changes live. Material 3 Expressive supplies the shape language (pills, squircles, springy morphing); the system supplies the palette.
+Every colour is derived from the user's GTK/libadwaita theme (or one of the built-in themes), so the app sits natively among the user's other apps and survives theme changes live. The density and restraint come from Obsidian-style desktop tools; the system supplies the palette.
 
 The system rejects Electron-style custom chrome, hard borders, drop shadows, and neon or gradient decoration.
 
 **Key Characteristics:**
 - Depth by lightness steps only: surface, container, high, highest; a single 6% hairline separates note rows.
-- Flat, edge-to-edge panes (radius 0); controls use pill radii (8 / 14 / 22 / 32px, or full pill) and morph shape on hover and press.
+- Dense desktop density: 32px controls, 8px 12px list rows, 12px section labels.
+- Flat, edge-to-edge panes (radius 0); controls use small radii (6 / 8px, 2px inside segmented groups).
 - One proportional font (JetBrainsMono Nerd Font Propo) for text and icons.
 - Colours always derived from the active theme, never hard-coded in components.
 - Motion only in response to interaction.
@@ -136,7 +133,7 @@ Labels use sentence case. Weight carries hierarchy more than size.
 
 ## Layout
 
-An 8px grid. A navigation column (workspaces), a notes list, and the editor, edge to edge with no margins or radii on the panes, and resizable column widths that persist (4px drag handles, accent tint on hover). Hit targets are at least 32px; toolbar controls are 36px, form controls and chips 48px. Note rows have 12px 20px padding and no margin.
+An 8px grid, dense. A navigation column (workspaces, then tags with counts), a notes list (pinned notes first under a "Pinned" header), and the editor, edge to edge with no margins or radii on the panes, and resizable column widths that persist (4px drag handles, accent tint on hover). Controls and nav rows are 32px; note rows have 8px 12px padding and no margin. Right-clicking a note opens a menu: pin, duplicate, move to a workspace, move to trash.
 
 ## Elevation & Depth
 
@@ -144,24 +141,24 @@ Flat with tonal layering, no shadows. Depth steps: window container, then editor
 
 ## Shapes
 
-Panes are square (radius 0). Controls are pills or squircles: radius scale 8 / 14 / 22 / 32 (popovers 22), or a full half-height pill. Type sizes stay on 12 / 14 / 15 / 16 / 19 / 22. Segmented groups use asymmetric ends (24px outer, 8px inner). Shapes tighten on hover and press, and the pressed state scales to 0.96.
+Panes are square (radius 0). Controls and chips use 6 to 8px radii (popovers 8px); segmented groups use 6px outer and 2px inner corners. Type sizes stay on 12 / 14 / 15 / 16 / 19 / 22. Segmented groups use asymmetric ends (24px outer, 8px inner). 
 
 ## Components
 
 ### FAB (New note)
-Extended pill, accent fill, 64px tall, 32px radius, bold 14px label. Hover tightens to 22px with a slightly lighter fill; press tightens to 14px and scales to 0.96.
+32px accent button (the "new note" plus), 8px radius, bold 14px label. Hover lightens the fill slightly.
 
 ### Tonal Circle Buttons
-36px round buttons (`mini` 32px; the distraction-free button is hidden by default, see Settings) on container-high, for toolbar actions (format, view mode, workspace, trash). Hover goes to the highest tone and a 10px radius; press 8px; checked uses the accent with a 10px radius. Delete shows a destructive pill asking for a second press.
+32px square-ish buttons (`mini` also 32px; the distraction-free button is hidden by default, see Settings) on container-high, for toolbar actions (format, view mode, workspace, trash). Hover goes to the highest tone; checked uses the accent. Delete asks for a second click.
 
 ### Note Row
 Square, full-width, 12px 20px padding, separated by a 1px hairline (foreground alpha 0.06). Hover: foreground alpha 0.07. Selected: secondary container tint. Title 14px/700, time 12px/600 (accent text, on-container colour when selected), snippet 12px in Quiet Ink, optional task progress bar (6px, fully rounded).
 
 ### Search Field
-Highest-tone fill, 24px radius, 48px tall, no border; a 2px accent outline appears on focus.
+Highest-tone fill, 8px radius, 32px tall, no border; a 2px accent outline appears on focus.
 
 ### Chips and Tags
-Workspace chips and nav rows are full-height pills (44px nav rows, 22px radius); tag chips 12px radius, 12px/600 text on container-high; backlink chips 16px radius that tighten on hover.
+Nav rows (workspaces and tags) are 32px with an 8px radius; tag chips use a 6px radius with 12px/600 text on container-high; backlink chips are 6px-radius chips.
 
 ### Popovers (completion, selection toolbar, menus)
 Window-tinted surface, 22 to 28px radius with 6 to 8px padding; items 16px radius, 24px minimum height.
@@ -174,13 +171,13 @@ Markdown is styled in place; markup dims to Outline and hides away from the curs
 ### Do:
 - **Do** derive every colour from the theme's named colours with `mix()` or `alpha()`.
 - **Do** separate panes by lightness step; the only line allowed is the 6% hairline between note rows and the table cell borders in rendered markdown.
-- **Do** use the springy ease `cubic-bezier(0.34, 1.56, 0.64, 1)` (300ms) for shape changes and `cubic-bezier(0.2, 0, 0, 1)` (200ms) for colour and opacity.
-- **Do** keep hit targets at least 32px, mostly 48px, on the 8px grid.
-- **Do** make hover tighten the radius, press tighten further and scale to 0.96.
+- **Do** keep transitions to 120ms with `cubic-bezier(0.2, 0, 0, 1)` for colour and opacity.
+- **Do** keep hit targets at least 32px on the 8px grid.
+- **Do** group note-list rows under quiet "Pinned" and "Notes" headers, and list tags with counts in the sidebar.
 
 ### Don't:
 - **Don't** add borders or box shadows for depth, or round the panes.
 - **Don't** hard-code hex colours in component styles.
-- **Don't** animate anything that the user did not touch.
+- **Don't** animate anything that the user did not touch, or use springy or overshoot motion.
 - **Don't** add custom window chrome or decoration that fights the system look.
 - **Don't** use the accent for anything but primary action, checked state, and focus.

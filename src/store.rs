@@ -16,6 +16,12 @@ pub struct Note {
     pub modified: i64,
     pub workspace: Option<String>,
     pub tags: Vec<String>,
+    pub pinned: bool,
+}
+
+/// Pinned notes first, then newest first.
+pub fn sort_notes(notes: &mut [Note]) {
+    notes.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.modified.cmp(&a.modified)));
 }
 
 pub fn dir() -> PathBuf {
@@ -74,7 +80,7 @@ fn derive(text: &str) -> (String, String) {
 impl Note {
     fn build(id: String, text: String, modified: i64) -> Note {
         let (title, snippet) = derive(&text);
-        Note { id, title, snippet, text, modified, workspace: None, tags: Vec::new() }
+        Note { id, title, snippet, text, modified, workspace: None, tags: Vec::new(), pinned: false }
     }
 
     pub fn set_text(&mut self, text: String) {
@@ -114,7 +120,9 @@ pub fn load_all() -> Vec<Note> {
         .collect();
     let assigned = load_assignments();
     let tags = load_tags();
+    let pinned = load_pinned();
     for n in notes.iter_mut() {
+        n.pinned = pinned.contains(&n.id);
         n.workspace = assigned.get(&n.id).cloned();
         n.tags = tags.get(&n.id).cloned().unwrap_or_default();
     }
@@ -127,7 +135,7 @@ pub fn load_all() -> Vec<Note> {
         }
         let _ = fs::write(marker, "");
     }
-    notes.sort_by(|a, b| b.modified.cmp(&a.modified));
+    sort_notes(&mut notes);
     notes
 }
 
@@ -148,6 +156,11 @@ fn create_with(text: &str) -> Note {
 
 pub fn create() -> Note {
     create_with("")
+}
+
+/// A new note holding a copy of `text`.
+pub fn duplicate(text: &str) -> Note {
+    create_with(text)
 }
 
 /// Move to trash when possible, otherwise delete.
@@ -239,6 +252,13 @@ pub fn save_assignments(notes: &[Note]) {
         .collect();
     let _ = fs::write(dir().join("assignments.tsv"), text);
     save_tags(notes);
+    let pins: String = notes.iter().filter(|n| n.pinned).map(|n| format!("{}\n", n.id)).collect();
+    let _ = fs::write(dir().join("pinned.tsv"), pins);
+}
+
+/// `pinned.tsv`: one note id per line.
+fn load_pinned() -> std::collections::HashSet<String> {
+    fs::read_to_string(dir().join("pinned.tsv")).unwrap_or_default().lines().map(String::from).collect()
 }
 
 /// Tags are lowercase, without spaces or commas.

@@ -7,6 +7,7 @@ mod image_library;
 mod images;
 mod keys;
 mod markdown;
+mod notemenu;
 mod math;
 mod palette;
 mod preview;
@@ -129,6 +130,7 @@ const MDI_DOTS: char = '\u{F01D9}';
 const MDI_ARROW_LEFT: char = '\u{F004D}';
 const MDI_ARROW_RIGHT: char = '\u{F0054}';
 const MDI_SIDEBAR: char = '\u{F06FD}';
+const MDI_PIN: char = '\u{F0403}';
 const MDI_LINK: char = '\u{F0337}';
 
 /// Two-press confirmation: the first press shows `label` and arms the button for
@@ -251,6 +253,8 @@ struct Ui {
     flags: RefCell<HashMap<String, bool>>,
     flag_widgets: Vec<(&'static str, Vec<gtk::Widget>)>,
     all_bar: gtk::Box,
+    tag_bar: gtk::Box,
+    tag_head: gtk::Box,
     title_label: gtk::Label,
     list_title: gtk::Label,
     focus_mode: Cell<bool>,
@@ -324,12 +328,25 @@ fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
         arm_confirm(&del, &confirm_label, move || ui.delete_note(&id));
     }
     let head = gtk::Box::builder().spacing(8).build();
+    if n.pinned {
+        let pin = icon(MDI_PIN, "view-pin-symbolic");
+        pin.add_css_class("row-pin");
+        pin.set_valign(gtk::Align::Center);
+        head.append(&pin);
+    }
     head.append(&title);
     head.append(&del);
 
     // meta line: relative time, task progress, workspace tag
-    let meta = gtk::Box::builder().spacing(10).build();
-    meta.append(&gtk::Label::builder().label(time_ago(n.modified)).css_classes(["note-row-time"]).build());
+    let meta = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .homogeneous(false)
+        .column_spacing(8)
+        .row_spacing(2)
+        .max_children_per_line(12)
+        .css_classes(["note-row-meta"])
+        .build();
+    meta.append(&gtk::Label::builder().label(time_ago(n.modified)).halign(gtk::Align::Start).css_classes(["note-row-time"]).build());
     let (done, total) = task_counts(&n.text);
     if total > 0 {
         let bar = gtk::ProgressBar::builder()
@@ -337,7 +354,7 @@ fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
             .valign(gtk::Align::Center)
             .css_classes(["task-bar"])
             .build();
-        let tasks = gtk::Box::builder().spacing(6).build();
+        let tasks = gtk::Box::builder().spacing(6).halign(gtk::Align::Start).build();
         tasks.append(&bar);
         tasks.append(&gtk::Label::builder().label(format!("{done} of {total}")).css_classes(["note-row-tasks"]).build());
         meta.append(&tasks);
@@ -348,6 +365,7 @@ fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
             meta.append(
                 &gtk::Label::builder()
                     .label(&w.name)
+                    .halign(gtk::Align::Start)
                     .ellipsize(pango::EllipsizeMode::End)
                     .max_width_chars(14)
                     .css_classes(["ws-tag", &format!("ws-{}", w.id)])
@@ -359,6 +377,7 @@ fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
         let chip = ui.tag_chip(&format!("#{t}"), t, true);
         let (ui, t) = (ui.clone(), t.clone());
         chip.connect_clicked(move |_| ui.filter_by_tag(&t));
+        chip.set_halign(gtk::Align::Start);
         meta.append(&chip);
     }
     let snippet = gtk::Label::builder()
@@ -374,6 +393,12 @@ fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
     vbox.append(&snippet);
     let row = gtk::ListBoxRow::new();
     row.set_child(Some(&vbox));
+    let click = gtk::GestureClick::builder().button(3).build();
+    {
+        let (ui, id, row2) = (ui.clone(), n.id.clone(), row.clone());
+        click.connect_pressed(move |_, _, x, y| ui.show_note_menu(&row2, &id, x, y));
+    }
+    row.add_controller(click);
     row
 }
 
@@ -418,7 +443,7 @@ impl Ui {
     }
 
     /// Write pending edits to disk. Returns true if list order may have changed.
-    fn flush(&self) -> bool {
+    pub(crate) fn flush(&self) -> bool {
         if let Some(src) = self.save_timer.borrow_mut().take() {
             src.remove();
         }
@@ -431,7 +456,7 @@ impl Ui {
             if let Some(n) = notes.iter_mut().find(|n| n.id == id) {
                 n.save();
             }
-            notes.sort_by(|a, b| b.modified.cmp(&a.modified));
+            store::sort_notes(&mut notes);
         }
         if let Some(ts) = self.current_modified() {
             self.date.set_text(&fmt(ts, "%B %-d, %Y at %-I:%M %p"));
@@ -483,7 +508,7 @@ impl Ui {
         }
     }
 
-    fn select_note(self: &Rc<Self>, id: &str) -> bool {
+    pub(crate) fn select_note(self: &Rc<Self>, id: &str) -> bool {
         self.disarm_top();
         let mut changed = self.flush();
         changed |= self.discard_if_blank(Some(id));
@@ -553,7 +578,7 @@ impl Ui {
         self.view.grab_focus();
     }
 
-    fn delete_note(self: &Rc<Self>, id: &str) {
+    pub(crate) fn delete_note(self: &Rc<Self>, id: &str) {
         store::remove(id);
         {
             let mut notes = self.notes.borrow_mut();
@@ -1308,10 +1333,10 @@ fn build_ui(app: &adw::Application) {
     let nav_head = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(4)
-        .margin_top(16)
-        .margin_start(24)
-        .margin_end(16)
-        .margin_bottom(12)
+        .margin_top(12)
+        .margin_start(16)
+        .margin_end(12)
+        .margin_bottom(8)
         .build();
     nav_head.append(&controls);
     nav_head.append(&nav_title);
@@ -1339,12 +1364,19 @@ fn build_ui(app: &adw::Application) {
         .css_classes(["tonal-circle", "mini"])
         .valign(gtk::Align::Center)
         .build();
-    let section = gtk::Box::builder().spacing(6).margin_start(24).margin_end(12).margin_top(16).margin_bottom(4).build();
+    let section = gtk::Box::builder().spacing(6).margin_start(16).margin_end(8).margin_top(12).margin_bottom(4).build();
     section.append(&gtk::Label::builder().label("Workspaces").xalign(0.0).hexpand(true).css_classes(["nav-section"]).build());
     section.append(&edit_ws_btn);
     section.append(&add_ws_btn);
+    let tag_bar = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_start(8).margin_end(8).build();
+    let tag_head = gtk::Box::builder().margin_start(16).margin_end(8).margin_top(12).margin_bottom(4).visible(false).build();
+    tag_head.append(&gtk::Label::builder().label("Tags").xalign(0.0).hexpand(true).css_classes(["nav-section"]).build());
+    let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
+    side.append(&ws_bar);
+    side.append(&tag_head);
+    side.append(&tag_bar);
     let ws_scroll = gtk::ScrolledWindow::builder()
-        .child(&ws_bar)
+        .child(&side)
         .vexpand(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .build();
@@ -1376,17 +1408,17 @@ fn build_ui(app: &adw::Application) {
         .css_classes(["tonal-circle"])
         .valign(gtk::Align::Center)
         .build();
-    let list_head = gtk::Box::builder().spacing(8).margin_top(16).margin_bottom(10).margin_start(12).margin_end(12).build();
+    let list_head = gtk::Box::builder().spacing(8).margin_top(12).margin_bottom(8).margin_start(8).margin_end(8).build();
     list_head.append(&nav_toggle);
     list_head.append(&titles);
     list_head.append(&new_btn);
     let list_handle = gtk::WindowHandle::new();
     list_handle.set_child(Some(&list_head));
 
-    search.set_margin_start(12);
-    search.set_margin_end(12);
-    search.set_margin_top(2);
-    search.set_margin_bottom(10);
+    search.set_margin_start(8);
+    search.set_margin_end(8);
+    search.set_margin_top(0);
+    search.set_margin_bottom(8);
 
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).css_classes(["notes-list"]).build();
     list.set_margin_bottom(12);
@@ -1523,6 +1555,8 @@ fn build_ui(app: &adw::Application) {
         flags: RefCell::new(flags),
         flag_widgets,
         all_bar: all_bar.clone(),
+        tag_bar: tag_bar.clone(),
+        tag_head: tag_head.clone(),
         title_label: title_label.clone(),
         list_title: list_title.clone(),
         focus_mode: Cell::new(false),
@@ -1567,6 +1601,21 @@ fn build_ui(app: &adw::Application) {
         save_timer: RefCell::new(None),
     });
 
+    // "Pinned" / "Notes" headers, only while something is pinned
+    {
+        let ui = ui.clone();
+        list.set_header_func(move |row, before| {
+            let notes = ui.notes.borrow();
+            let Some(n) = notes.get(row.index() as usize) else { return row.set_header(None::<&gtk::Widget>) };
+            let prev = before.and_then(|b| notes.get(b.index() as usize)).map(|p| p.pinned);
+            if notes.iter().any(|n| n.pinned) && prev != Some(n.pinned) {
+                let l = gtk::Label::builder().label(if n.pinned { "Pinned" } else { "Notes" }).xalign(0.0).css_classes(["group-header"]).build();
+                row.set_header(Some(&l));
+            } else {
+                row.set_header(None::<&gtk::Widget>);
+            }
+        });
+    }
     // search + workspace filter
     {
         let ui = ui.clone();
@@ -1613,6 +1662,7 @@ fn build_ui(app: &adw::Application) {
         search.connect_search_changed(move |_| {
             ui.list.invalidate_filter();
             ui.list.invalidate_headers();
+            ui.rebuild_tag_bar();
         });
     }
     {

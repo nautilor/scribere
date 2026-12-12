@@ -56,14 +56,14 @@ const STYLE: &str = r#"
 .glyph { font-family: "JetBrainsMono Nerd Font Propo"; font-size: 18px; }
 
 /* ---------- sidebar ---------- */
-.sidebar-title { font-size: 19px; font-weight: 800; }
+.sidebar-title { font-size: 15px; font-weight: 700; }
 .sidebar-count { font-size: 12px; font-weight: 500; color: @m3_on_surface_variant; }
 
 searchentry.m3-search {
   background: @m3_container_highest;
   color: @m3_on_surface;
-  border-radius: 24px;
-  min-height: 48px;
+  border-radius: 8px;
+  min-height: 32px;
   padding: 0 12px;
   border: none;
   box-shadow: none;
@@ -78,9 +78,9 @@ list.notes-list { background: transparent; }
 list.notes-list > row {
   border-radius: 0;
   margin: 0;
-  padding: 12px 20px;
+  padding: 8px 12px;
   border-bottom: 1px solid alpha(@m3_on_surface, 0.06);
-  transition: background-color 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 list.notes-list > row:hover { background: alpha(@m3_on_surface, 0.07); }
 list.notes-list > row:selected {
@@ -88,11 +88,14 @@ list.notes-list > row:selected {
   color: @m3_on_secondary_container;
 }
 .group-header {
-  font-size: 15px;
-  font-weight: 800;
-  color: @m3_on_surface;
-  margin: 16px 24px 8px 24px;
+  font-size: 12px;
+  font-weight: 700;
+  color: @m3_on_surface_variant;
+  margin: 10px 12px 4px 12px;
 }
+.note-row-meta, .note-row-meta flowboxchild { background: transparent; padding: 0; min-height: 0; outline: none; }
+.row-pin { color: @m3_accent_text; opacity: 0.9; }
+.tag-hash { font-weight: 700; }
 .note-row-title   { font-size: 14px; font-weight: 700; }
 .note-row-time    { font-size: 12px; font-weight: 600; }
 .note-row-snippet { font-size: 12px; color: @m3_on_surface_variant; }
@@ -105,7 +108,7 @@ button.row-delete {
   min-width: 32px;
   min-height: 32px;
   padding: 0;
-  border-radius: 16px;
+  border-radius: 6px;
   border: none;
   background-image: none;
   background: transparent;
@@ -114,10 +117,10 @@ button.row-delete {
   font-size: 12px;
   font-weight: 700;
   opacity: 0;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              background-color 200ms cubic-bezier(0.2, 0, 0, 1),
-              opacity 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1),
+              transform 120ms cubic-bezier(0.2, 0, 0, 1),
+              background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+              opacity 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 button.row-delete .glyph { font-size: 16px; }
 list.notes-list > row:hover button.row-delete,
@@ -127,7 +130,7 @@ list.notes-list > row:hover button.row-delete:hover {
   background: alpha(@destructive_bg_color, 0.25);
   color: @destructive_color;
 }
-button.row-delete:active { transform: scale(0.96); border-radius: 8px; }
+button.row-delete:active { border-radius: 8px; }
 button.row-delete.confirming,
 list.notes-list > row:hover button.row-delete.confirming {
   opacity: 1;
@@ -141,18 +144,18 @@ button.fab {
   color: @m3_on_primary;
   border: none;
   background-image: none;
-  border-radius: 32px;
-  min-height: 64px;
+  border-radius: 8px;
+  min-height: 36px;
   padding: 0 24px;
   font-weight: 700;
   font-size: 14px;
   box-shadow: none;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              background-color 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1),
+              transform 120ms cubic-bezier(0.2, 0, 0, 1),
+              background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
-button.fab:hover  { background: mix(@m3_primary, @m3_on_primary, 0.12); border-radius: 22px; }
-button.fab:active { background: mix(@m3_primary, @m3_on_primary, 0.2); border-radius: 14px; transform: scale(0.96); }
+button.fab:hover  { background: mix(@m3_primary, @m3_on_primary, 0.12); border-radius: 8px; }
+button.fab:active { background: mix(@m3_primary, @m3_on_primary, 0.2); border-radius: 6px; }
 
 /* ---------- editor card ---------- */
 .editor-card { background: @m3_surface; }
@@ -160,10 +163,10 @@ button.fab:active { background: mix(@m3_primary, @m3_on_primary, 0.2); border-ra
 
 button.tonal-circle,
 menubutton.tonal-circle > button {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0;
-  border-radius: 18px;
+  border-radius: 6px;
   border: none;
   background-image: none;
   background: @m3_container_high;
@@ -171,17 +174,17 @@ menubutton.tonal-circle > button {
   box-shadow: none;
   font-weight: 700;
   font-size: 14px;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              background-color 200ms cubic-bezier(0.2, 0, 0, 1),
-              color 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1),
+              transform 120ms cubic-bezier(0.2, 0, 0, 1),
+              background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+              color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 button.tonal-circle:hover,
-menubutton.tonal-circle > button:hover { background: @m3_container_highest; border-radius: 14px; }
+menubutton.tonal-circle > button:hover { background: @m3_container_highest; border-radius: 6px; }
 button.tonal-circle:active,
-menubutton.tonal-circle > button:active { transform: scale(0.96); border-radius: 8px; }
-menubutton.tonal-circle > button:checked { background: @m3_primary; color: @m3_on_primary; border-radius: 14px; }
-button.tonal-circle:checked { background: @m3_primary; color: @m3_on_primary; border-radius: 14px; }
+menubutton.tonal-circle > button:active { border-radius: 8px; }
+menubutton.tonal-circle > button:checked { background: @m3_primary; color: @m3_on_primary; border-radius: 6px; }
+button.tonal-circle:checked { background: @m3_primary; color: @m3_on_primary; border-radius: 6px; }
 button.tonal-circle:disabled,
 menubutton.tonal-circle > button:disabled { opacity: 0.38; }
 button.tonal-circle.danger:hover { background: alpha(@destructive_bg_color, 0.2); color: @destructive_color; }
@@ -189,7 +192,7 @@ button.tonal-circle.danger.confirming {
   padding: 0 14px;
   background: alpha(@destructive_bg_color, 0.3);
   color: @destructive_color;
-  border-radius: 18px;
+  border-radius: 6px;
 }
 
 .gutter { color: @m3_outline; background: transparent; }
@@ -223,7 +226,7 @@ textview.note-text { font-size: 16px; font-family: "JetBrainsMono Nerd Font Prop
   background: transparent;
   box-shadow: none;
   -gtk-icon-size: 14px;
-  transition: background-color 200ms cubic-bezier(0.2, 0, 0, 1), border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1), border-radius 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 .m3-check check:hover   { border-color: @m3_primary; }
 .m3-check check:checked { background: @m3_primary; border-color: @m3_primary; color: @m3_on_primary; border-radius: 4px; }
@@ -232,7 +235,7 @@ textview.note-text text selection { background: alpha(@m3_primary, 0.28); }
 /* ---------- formatting popover ---------- */
 popover.m3-popover > contents {
   background: @m3_container_high;
-  border-radius: 22px;
+  border-radius: 8px;
   padding: 8px;
   border: none;
   box-shadow: none;
@@ -246,42 +249,42 @@ popover.m3-popover > arrow { background: transparent; border: none; box-shadow: 
   border: none;
   box-shadow: none;
   border-radius: 8px;
-  min-height: 48px;
-  min-width: 48px;
+  min-height: 32px;
+  min-width: 32px;
   padding: 0 16px;
   font-size: 14px;
   font-weight: 600;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              background-color 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1),
+              transform 120ms cubic-bezier(0.2, 0, 0, 1),
+              background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
-.fmt-group > .fmt-btn:first-child { border-radius: 24px 8px 8px 24px; }
-.fmt-group > .fmt-btn:last-child  { border-radius: 8px 24px 24px 8px; }
-.fmt-group > .fmt-btn:only-child  { border-radius: 24px; }
+.fmt-group > .fmt-btn:first-child { border-radius: 6px 2px 2px 6px; }
+.fmt-group > .fmt-btn:last-child  { border-radius: 2px 6px 6px 2px; }
+.fmt-group > .fmt-btn:only-child  { border-radius: 8px; }
 .fmt-btn:checked { background: @m3_primary; color: @m3_on_primary; }
 .fmt-btn:hover  { background: @m3_secondary_container; color: @m3_on_secondary_container; }
-.fmt-btn:active { background: @m3_primary; color: @m3_on_primary; border-radius: 24px; transform: scale(0.96); }
+.fmt-btn:active { background: @m3_primary; color: @m3_on_primary; border-radius: 8px; }
 
 /* ---------- workspaces ---------- */
 .ws-bar { padding: 2px 0; }
 button.ws-chip {
-  min-height: 48px;
-  min-width: 48px;
+  min-height: 32px;
+  min-width: 32px;
   padding: 0;
-  border-radius: 24px;
+  border-radius: 8px;
   border: none;
   background-image: none;
   box-shadow: none;
   font-size: 14px;
   font-weight: 700;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              background-color 200ms cubic-bezier(0.2, 0, 0, 1),
-              color 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1),
+              transform 120ms cubic-bezier(0.2, 0, 0, 1),
+              background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+              color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 button.ws-chip:checked { padding: 0 20px; }
-button.ws-chip:hover   { border-radius: 14px; }
-button.ws-chip:active  { border-radius: 8px; transform: scale(0.96); }
+button.ws-chip:hover   { border-radius: 6px; }
+button.ws-chip:active  { border-radius: 8px; }
 button.ws-chip.ws-all { background: @m3_container_high; color: @m3_on_surface; }
 button.ws-chip.ws-all:hover { background: @m3_container_highest; }
 button.ws-chip.ws-all:checked { background: @m3_primary; color: @m3_on_primary; }
@@ -295,7 +298,7 @@ button.ws-row {
   border: none;
   box-shadow: none;
   background-image: none;
-  border-radius: 16px;
+  border-radius: 6px;
   min-height: 32px;
   padding: 0 12px;
   font-size: 14px;
@@ -308,8 +311,8 @@ button.ws-row:hover { background: alpha(@m3_on_surface, 0.08); }
 entry.m3-field {
   background: @m3_container_highest;
   color: @m3_on_surface;
-  border-radius: 24px;
-  min-height: 48px;
+  border-radius: 8px;
+  min-height: 32px;
   padding: 0 16px;
   border: none;
   box-shadow: none;
@@ -320,49 +323,49 @@ entry.m3-field {
 entry.m3-field:focus-within { outline-color: @m3_primary; }
 entry.m3-field.error { outline-color: @destructive_color; }
 button.swatch {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0;
-  border-radius: 18px;
+  border-radius: 6px;
   border: none;
   box-shadow: none;
   background-image: none;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 button.swatch:hover { border-radius: 8px; }
 button.swatch:checked { outline: 3px solid @m3_on_surface; outline-offset: 2px; }
 button.icon-pick {
-  min-width: 48px;
-  min-height: 48px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0;
-  border-radius: 14px;
+  border-radius: 6px;
   border: none;
   box-shadow: none;
   background-image: none;
   background: @m3_container_highest;
   color: @m3_on_surface;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 button.icon-pick:hover { background: @m3_secondary_container; }
-button.icon-pick:checked { background: @m3_primary; color: @m3_on_primary; border-radius: 24px; }
+button.icon-pick:checked { background: @m3_primary; color: @m3_on_primary; border-radius: 8px; }
 button.pill-primary {
-  min-height: 48px;
+  min-height: 32px;
   padding: 0 28px;
-  border-radius: 24px;
+  border-radius: 8px;
   border: none;
   box-shadow: none;
   background-image: none;
   background: @m3_primary;
   color: @m3_on_primary;
   font-weight: 700;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1), transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1), transform 120ms cubic-bezier(0.2, 0, 0, 1);
 }
-button.pill-primary:hover  { border-radius: 14px; }
-button.pill-primary:active { transform: scale(0.96); border-radius: 8px; }
+button.pill-primary:hover  { border-radius: 6px; }
+button.pill-primary:active { border-radius: 8px; }
 button.ws-delete {
-  min-height: 48px;
+  min-height: 32px;
   padding: 0 16px;
-  border-radius: 24px;
+  border-radius: 8px;
   border: none;
   box-shadow: none;
   background-image: none;
@@ -374,10 +377,10 @@ button.ws-delete:hover { background: alpha(@destructive_bg_color, 0.2); }
 button.ws-delete.confirming { background: alpha(@destructive_bg_color, 0.3); }
 
 /* ---------- completion popup + selection toolbar ---------- */
-popover.completion > contents { padding: 6px; border-radius: 22px; }
+popover.completion > contents { padding: 6px; border-radius: 8px; }
 list.comp-list { background: transparent; }
 list.comp-list > row {
-  border-radius: 16px;
+  border-radius: 6px;
   padding: 8px 14px;
   font-size: 14px;
   font-weight: 600;
@@ -386,8 +389,8 @@ list.comp-list > row {
 list.comp-list > row:hover { background: alpha(@m3_on_surface, 0.07); }
 list.comp-list > row:selected { background: @m3_secondary_container; color: @m3_on_secondary_container; }
 .comp-hint { font-size: 12px; font-weight: 500; color: @m3_on_surface_variant; }
-popover.sel-toolbar > contents { padding: 6px; border-radius: 22px; }
-popover.sel-toolbar .fmt-btn { min-width: 40px; min-height: 40px; padding: 0; }
+popover.sel-toolbar > contents { padding: 6px; border-radius: 8px; }
+popover.sel-toolbar .fmt-btn { min-width: 32px; min-height: 32px; padding: 0; }
 
 /* ---------- backlinks ---------- */
 .backlinks { padding: 8px 16px 12px 16px; }
@@ -395,7 +398,7 @@ popover.sel-toolbar .fmt-btn { min-width: 40px; min-height: 40px; padding: 0; }
 button.backlink-chip {
   min-height: 32px;
   padding: 0 14px;
-  border-radius: 16px;
+  border-radius: 6px;
   border: none;
   box-shadow: none;
   background-image: none;
@@ -403,7 +406,7 @@ button.backlink-chip {
   color: @m3_accent_text;
   font-size: 12px;
   font-weight: 600;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 button.backlink-chip:hover { background: @m3_secondary_container; border-radius: 8px; }
 list.palette-list > row { padding: 10px 14px; }
@@ -411,7 +414,7 @@ list.palette-list > row { padding: 10px 14px; }
 /* ---------- three-pane layout (navigation | note list | editor) ---------- */
 .nav-section { font-size: 12px; font-weight: 700; color: @m3_on_surface_variant; }
 button.nav-row {
-  min-height: 44px;
+  min-height: 32px;
   padding: 0 14px;
   border-radius: 8px;
   border: none;
@@ -421,8 +424,8 @@ button.nav-row {
   color: @m3_on_surface;
   font-size: 14px;
   font-weight: 600;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              background-color 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1),
+              background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 button.nav-row:hover   { background: alpha(@m3_on_surface, 0.07); }
 button.nav-row:checked { background: @m3_secondary_container; color: @m3_on_secondary_container; }
@@ -430,7 +433,7 @@ button.nav-row:checked { background: @m3_secondary_container; color: @m3_on_seco
 button.nav-row:checked .nav-count { color: @m3_on_secondary_container; }
 
 .list-card { background: mix(@window_bg_color, @window_fg_color, 0.035); }
-button.tonal-circle.mini { min-width: 36px; min-height: 36px; border-radius: 18px; padding: 0; }
+button.tonal-circle.mini { min-width: 32px; min-height: 32px; border-radius: 6px; padding: 0; }
 button.tonal-circle.accent { background: @m3_primary; color: @m3_on_primary; }
 button.tonal-circle.accent:hover { background: mix(@m3_primary, @m3_on_primary, 0.12); }
 
@@ -438,7 +441,7 @@ button.tonal-circle.accent:hover { background: mix(@m3_primary, @m3_on_primary, 
 menubutton.ws-pill > button {
   min-height: 32px;
   padding: 0 12px;
-  border-radius: 16px;
+  border-radius: 6px;
   border: none;
   box-shadow: none;
   background-image: none;
@@ -446,10 +449,10 @@ menubutton.ws-pill > button {
   color: @m3_on_surface;
   font-size: 12px;
   font-weight: 700;
-  transition: border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: border-radius 120ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 menubutton.ws-pill > button:hover { border-radius: 8px; }
-.tag-chip { font-size: 12px; font-weight: 600; padding: 2px 10px; min-height: 0; border-radius: 14px; background: @m3_container_high; color: @m3_on_surface; border: none; box-shadow: none; }
+.tag-chip { font-size: 12px; font-weight: 600; padding: 2px 10px; min-height: 0; border-radius: 6px; background: @m3_container_high; color: @m3_on_surface; border: none; box-shadow: none; }
 .tag-chip:hover { background: @m3_container_highest; }
 .image-unused { color: @warning_color; }
 .tag-chip-row { font-size: 12px; padding: 1px 8px; color: @m3_accent_text; }
@@ -468,10 +471,10 @@ progressbar.task-bar progress { min-height: 6px; border-radius: 3px; background:
 button.tonal-circle .glyph,
 menubutton.tonal-circle .glyph,
 .mode-btn .glyph { font-size: 15px; }
-button.mode-btn { min-width: 36px; min-height: 36px; padding: 0 10px; }
-.fmt-group > .mode-btn:first-child { border-radius: 18px 8px 8px 18px; }
-.fmt-group > .mode-btn:last-child  { border-radius: 8px 18px 18px 8px; }
-.fmt-group > .mode-btn:not(:first-child):not(:last-child) { border-radius: 8px; }
+button.mode-btn { min-width: 32px; min-height: 32px; padding: 0 10px; }
+.fmt-group > .mode-btn:first-child { border-radius: 6px 2px 2px 6px; }
+.fmt-group > .mode-btn:last-child  { border-radius: 2px 6px 6px 2px; }
+.fmt-group > .mode-btn:not(:first-child):not(:last-child) { border-radius: 2px; }
 
 /* ---------- alignment + compact menus ---------- */
 .fmt-group.mode-group { margin-bottom: 0; }
@@ -501,7 +504,7 @@ paned.wide > separator {
   background: alpha(@m3_on_surface, 0.08);
   border: none;
   box-shadow: none;
-  transition: background-color 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 paned > separator:hover,
 paned > separator:active { background: alpha(@m3_primary, 0.55); }
@@ -513,7 +516,7 @@ paned > separator:active { background: alpha(@m3_primary, 0.55); }
 entry.find-entry {
   background: @m3_container_highest;
   color: @m3_on_surface;
-  border-radius: 16px;
+  border-radius: 6px;
   min-height: 32px;
   padding: 0 12px;
   border: none;
