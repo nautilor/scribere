@@ -8,6 +8,7 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("switch-note", "Go to note", "<Control>f"),
     ("find", "Search notes (sidebar filter)", "<Control><Shift>f"),
     ("palette", "Command palette", "<Control>k"),
+    ("switch-workspace", "Go to workspace", "<Control>g"),
     ("settings", "Settings", "<Control>comma"),
     ("bold", "Bold", "<Control>b"),
     ("italic", "Italic", "<Control>i"),

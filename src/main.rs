@@ -1883,6 +1883,10 @@ fn build_ui(app: &adw::Application) {
     }
     {
         let ui = ui.clone();
+        add_action("switch-workspace", "<Control>g", Box::new(move || ui.open_workspace_switcher()));
+    }
+    {
+        let ui = ui.clone();
         add_action("nav-back", "<Alt>Left", Box::new(move || ui.nav(-1)));
     }
     {

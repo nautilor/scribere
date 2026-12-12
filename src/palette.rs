@@ -78,6 +78,12 @@ impl Ui {
                 cmd(crate::MDI_PENCIL, "document-edit-symbolic", "Edit current workspace", &name, Rc::new(move |ui| ui.open_workspace_dialog(Some(ws.clone()))));
             }
         }
+        v.push(Entry {
+            glyph: glyph('\u{F06B8}', "view-list-symbolic"),
+            title: "Workspace: All notes".into(),
+            hint: String::new(),
+            run: Rc::new(|ui| ui.set_workspace(None)),
+        });
         for w in self.workspaces.borrow().iter() {
             let id = w.id.clone();
             v.push(Entry {
@@ -137,6 +143,15 @@ impl Ui {
     }
 
     pub fn open_palette(self: &Rc<Self>) {
+        self.open_palette_with("");
+    }
+
+    /// Workspace switcher: the palette pre-filtered to "Workspace: ".
+    pub fn open_workspace_switcher(self: &Rc<Self>) {
+        self.open_palette_with("Workspace: ");
+    }
+
+    fn open_palette_with(self: &Rc<Self>, initial: &str) {
         let entries = Rc::new(self.palette_entries());
         let shown: Rc<RefCell<Vec<usize>>> = Rc::default();
 
@@ -197,7 +212,9 @@ impl Ui {
                 }
             }
         };
-        refill("");
+        entry.set_text(initial);
+        entry.set_position(-1);
+        refill(initial);
         {
             let refill = refill.clone();
             entry.connect_search_changed(move |e| refill(&e.text()));
