@@ -34,6 +34,31 @@ fn hex(c: &gdk::RGBA) -> String {
     format!("#{:02X}{:02X}{:02X}", p(c.red()), p(c.green()), p(c.blue()))
 }
 
+/// Show only the rows of `w` whose title or subtitle contains `q` (everything when `q` is empty).
+/// Groups with no visible row are hidden. Returns the number of matching rows.
+fn filter_tree(w: &gtk::Widget, q: &str) -> usize {
+    if let Some(row) = w.downcast_ref::<adw::PreferencesRow>() {
+        let mut hay = row.title().to_lowercase();
+        if let Some(a) = w.downcast_ref::<adw::ActionRow>() {
+            hay.push(' ');
+            hay.push_str(&a.subtitle().map(|s| s.to_lowercase()).unwrap_or_default());
+        }
+        let hit = q.is_empty() || hay.contains(q);
+        w.set_visible(hit);
+        return hit as usize;
+    }
+    let mut n = 0;
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        n += filter_tree(&c, q);
+        child = c.next_sibling();
+    }
+    if w.is::<adw::PreferencesGroup>() {
+        w.set_visible(q.is_empty() || n > 0);
+    }
+    n
+}
+
 fn clear_rows(group: &adw::PreferencesGroup, rows: &RefCell<Vec<gtk::Widget>>) {
     for r in rows.borrow_mut().drain(..) {
         group.remove(&r);
@@ -45,15 +70,72 @@ impl Ui {
         self.build_settings().present(Some(&self.window));
     }
 
-    pub fn build_settings(self: &Rc<Self>) -> adw::PreferencesDialog {
-        let d = adw::PreferencesDialog::new();
-        d.set_title("Settings");
-        d.set_content_width(760);
-        d.set_content_height(700);
-        d.add(&self.page_appearance());
-        d.add(&self.page_editor());
-        d.add(&self.page_interface());
-        d.add(&self.page_keys());
+    /// Obsidian-style settings: a category list on the left, the page on the right, and a search
+    /// box that filters the rows of every page.
+    pub fn build_settings(self: &Rc<Self>) -> adw::Dialog {
+        let d = adw::Dialog::builder().title("Settings").content_width(860).content_height(640).build();
+        let pages = [self.page_appearance(), self.page_editor(), self.page_interface(), self.page_keys()];
+
+        let stack = gtk::Stack::builder().hexpand(true).vexpand(true).transition_type(gtk::StackTransitionType::Crossfade).build();
+        let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).build();
+        let mut entries: Vec<(gtk::ListBoxRow, adw::PreferencesPage)> = Vec::new();
+        for page in &pages {
+            let name = page.name().map(|n| n.to_string()).unwrap_or_default();
+            stack.add_named(page, Some(&name));
+            let content = gtk::Box::builder().spacing(10).build();
+            content.append(&gtk::Image::from_icon_name(page.icon_name().as_deref().unwrap_or("emblem-system-symbolic")));
+            content.append(&gtk::Label::builder().label(page.title().as_str()).xalign(0.0).hexpand(true).build());
+            let row = gtk::ListBoxRow::builder().child(&content).build();
+            list.append(&row);
+            entries.push((row, page.clone()));
+        }
+        let entries = Rc::new(entries);
+        {
+            let (stack, entries) = (stack.clone(), entries.clone());
+            list.connect_row_selected(move |_, row| {
+                let Some(row) = row else { return };
+                if let Some((_, page)) = entries.iter().find(|(r, _)| r == row) {
+                    stack.set_visible_child(page);
+                }
+            });
+        }
+        if let Some((first, _)) = entries.first() {
+            list.select_row(Some(first));
+        }
+
+        let search = gtk::SearchEntry::builder().placeholder_text("Search settings").css_classes(["m3-search"]).build();
+        {
+            let (entries, list) = (entries.clone(), list.clone());
+            search.connect_search_changed(move |e| {
+                let q = e.text().trim().to_lowercase();
+                let mut first_hit: Option<gtk::ListBoxRow> = None;
+                for (row, page) in entries.iter() {
+                    let n = filter_tree(page.upcast_ref(), &q);
+                    row.set_visible(q.is_empty() || n > 0);
+                    if n > 0 && first_hit.is_none() {
+                        first_hit = Some(row.clone());
+                    }
+                }
+                let selected_hidden = list.selected_row().is_none_or(|r| !r.is_visible());
+                if !q.is_empty() && selected_hidden {
+                    if let Some(r) = first_hit {
+                        list.select_row(Some(&r));
+                    }
+                }
+            });
+        }
+
+        let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(220).css_classes(["settings-sidebar"]).build();
+        search.set_margin_start(8);
+        search.set_margin_end(8);
+        search.set_margin_top(12);
+        search.set_margin_bottom(8);
+        side.append(&search);
+        side.append(&list);
+        let root = gtk::Box::builder().css_classes(["settings-dialog"]).build();
+        root.append(&side);
+        root.append(&stack);
+        d.set_child(Some(&root));
         d
     }
 

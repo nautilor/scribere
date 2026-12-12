@@ -496,6 +496,37 @@ button.pill-primary:focus-visible, button.icon-pick:focus-visible, button.backli
 }
 button.fab:disabled, .fmt-btn:disabled, button.pill-primary:disabled, button.nav-row:disabled { opacity: 0.38; }
 
+/* ---------- settings: category list + flat rows ---------- */
+.settings-sidebar { background: mix(@window_bg_color, @window_fg_color, 0.035); }
+.settings-sidebar list { background: transparent; }
+.settings-sidebar list > row {
+  background: transparent;
+  border-radius: 6px;
+  margin: 1px 8px;
+  padding: 0 10px;
+  min-height: 32px;
+  font-weight: 600;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+.settings-sidebar list > row:hover { background: alpha(@m3_on_surface, 0.07); }
+.settings-sidebar list > row:selected { background: @m3_secondary_container; color: @m3_on_secondary_container; }
+.settings-dialog preferencespage list.boxed-list {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  border-top: 1px solid alpha(@m3_on_surface, 0.08);
+}
+.settings-dialog preferencespage list.boxed-list > row {
+  background: transparent;
+  border-radius: 0;
+  border-bottom: 1px solid alpha(@m3_on_surface, 0.08);
+  min-height: 40px;
+}
+.settings-dialog preferencespage list.boxed-list > row:hover { background: alpha(@m3_on_surface, 0.04); }
+.settings-dialog preferencespage list.boxed-list > row:selected { background: @m3_secondary_container; }
+.settings-dialog preferencesgroup > box > box > label.heading { font-size: 12px; font-weight: 700; color: @m3_on_surface_variant; }
+.settings-dialog row .subtitle { font-size: 12px; }
+
 /* ---------- resizable pane handles ---------- */
 paned > separator,
 paned.wide > separator {

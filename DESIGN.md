@@ -160,6 +160,9 @@ Highest-tone fill, 8px radius, 32px tall, no border; a 2px accent outline appear
 ### Chips and Tags
 Nav rows (workspaces and tags) are 32px with an 8px radius; tag chips use a 6px radius with 12px/600 text on container-high; backlink chips are 6px-radius chips.
 
+### Settings
+An Obsidian-style dialog: a 220px category list on the left (tonal background, 32px rows, 6px radius, accent-tint selection) with a search field that filters every page, and a flat row list on the right. Rows are 40px minimum with a name and quiet description on the left, the control on the right, and a 1px hairline between rows; group titles are 12px/700 in Quiet Ink. No boxed cards.
+
 ### Popovers (completion, selection toolbar, menus)
 Window-tinted surface, 22 to 28px radius with 6 to 8px padding; items 16px radius, 24px minimum height.
 
