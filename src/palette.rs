@@ -282,8 +282,8 @@ impl Ui {
 impl Ui {
     /// Quick note switcher (Ctrl+F): notes grouped by workspace, type to filter, arrows + Enter.
     pub fn open_note_switcher(self: &Rc<Self>) {
-        // (workspace name, notes of it: (id, title, age)), workspaces in their own order
-        let groups: Rc<Vec<(String, Vec<(String, String, String)>)>> = Rc::new({
+        // (workspace name, notes of it: (id, title, age, folder path)), workspaces in their own order
+        let groups: Rc<Vec<(String, Vec<(String, String, String, String)>)>> = Rc::new({
             let notes = self.notes.borrow();
             let mut g = Vec::new();
             let mut add = |name: String, ws: Option<&String>| {
@@ -292,7 +292,7 @@ impl Ui {
                     .filter(|n| n.workspace.as_ref() == ws)
                     .map(|n| {
                         let t = if n.title.trim().is_empty() { "Untitled".to_string() } else { n.title.clone() };
-                        (n.id.clone(), t, crate::time_ago(n.modified))
+                        (n.id.clone(), t, crate::time_ago(n.modified), self.folder_path(n.folder.as_deref()))
                     })
                     .collect();
                 if !items.is_empty() {
@@ -343,7 +343,8 @@ impl Ui {
                                 return Some((0, it));
                             }
                             // match the title, or workspace + title ("work budget")
-                            fuzzy(q, &it.1).or_else(|| fuzzy(q, &format!("{name} {}", it.1)).map(|s| s - 20)).map(|s| (s, it))
+                            fuzzy(q, &it.1)
+                                .or_else(|| fuzzy(q, &format!("{name} {} {}", it.3, it.1)).map(|s| s - 20)).map(|s| (s, it))
                         })
                         .collect();
                     if hits.is_empty() {
@@ -362,9 +363,12 @@ impl Ui {
                             .build(),
                     );
                     rows.push(None);
-                    for (_, (id, title, age)) in hits {
+                    for (_, (id, title, age, path)) in hits {
                         let row = gtk::Box::builder().spacing(14).build();
                         row.append(&gtk::Label::builder().label(title).xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::End).build());
+                        if !path.is_empty() {
+                            row.append(&gtk::Label::builder().label(path).css_classes(["comp-hint"]).ellipsize(pango::EllipsizeMode::Start).max_width_chars(28).build());
+                        }
                         row.append(&gtk::Label::builder().label(age).css_classes(["comp-hint"]).build());
                         list.append(&gtk::ListBoxRow::builder().child(&row).build());
                         if select.is_none() && (q.is_empty() && Some(id) == current.as_ref() || !q.is_empty()) {

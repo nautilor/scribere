@@ -1,6 +1,7 @@
 mod chrome;
 mod complete;
 mod emoji;
+mod folders;
 mod format;
 mod hotreload;
 mod image_library;
@@ -277,6 +278,11 @@ struct Ui {
     edit_ws_btn: gtk::Button,
     workspaces: RefCell<Vec<store::Workspace>>,
     selected_ws: RefCell<Option<String>>,
+    folders: RefCell<Vec<store::Folder>>,
+    active_folder: RefCell<Option<String>>,
+    rows: RefCell<Vec<folders::Item>>,
+    folder_btn: gtk::Button,
+    collapsed: RefCell<std::collections::HashSet<String>>,
     delete_btn: gtk::Button,
     live: Cell<bool>,
     overlays: RefCell<Vec<Overlay>>,
@@ -301,7 +307,7 @@ struct Ui {
     save_timer: RefCell<Option<glib::SourceId>>,
 }
 
-fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
+fn make_row(ui: &Rc<Ui>, n: &Note, depth: usize) -> gtk::ListBoxRow {
     let title = gtk::Label::builder()
         .label(&n.title)
         .xalign(0.0)
@@ -387,7 +393,7 @@ fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
         .ellipsize(pango::EllipsizeMode::End)
         .css_classes(["note-row-snippet"])
         .build();
-    let vbox = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).build();
+    let vbox = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).margin_start(depth as i32 * 16).build();
     vbox.append(&head);
     vbox.append(&meta);
     vbox.append(&snippet);
@@ -399,6 +405,11 @@ fn make_row(ui: &Rc<Ui>, n: &Note) -> gtk::ListBoxRow {
         click.connect_pressed(move |_, _, x, y| ui.show_note_menu(&row2, &id, x, y));
     }
     row.add_controller(click);
+    if ui.tree_mode() {
+        ui.make_draggable(&row, format!("n:{}", n.id));
+        // dropping on a note files the dragged item next to it
+        ui.make_drop_target(&row, n.folder.clone());
+    }
     row
 }
 
@@ -413,16 +424,33 @@ impl Ui {
         let count;
         {
             let notes = self.notes.borrow();
-            let sel = self.selected_ws.borrow();
-            count = notes.iter().filter(|n| sel.is_none() || n.workspace == *sel).count();
-            for n in notes.iter() {
-                let row = make_row(self, n);
+            count = notes.iter().filter(|n| self.in_view(n)).count();
+            let items = self.list_items();
+            let mut kinds = Vec::with_capacity(items.len());
+            for (item, depth) in items {
+                let row = match &item {
+                    folders::Item::Note(id) => {
+                        let Some(n) = notes.iter().find(|n| &n.id == id) else { continue };
+                        let row = make_row(self, n, depth);
+                        if Some(&n.id) == cur.as_ref() {
+                            selected = Some(row.clone());
+                        }
+                        row
+                    }
+                    folders::Item::Folder(id) => {
+                        let Some(f) = self.folders.borrow().iter().find(|f| &f.id == id).cloned() else { continue };
+                        self.make_folder_row(&f, depth)
+                    }
+                };
                 self.list.append(&row);
-                if Some(&n.id) == cur.as_ref() {
-                    selected = Some(row);
-                }
+                kinds.push(item);
             }
+            *self.rows.borrow_mut() = kinds;
         }
+        self.folder_btn.set_visible(self.selected_ws.borrow().is_some());
+        // rows were filtered as they were added, before `rows` was complete
+        self.list.invalidate_filter();
+        self.list.invalidate_headers();
         if let Some(r) = selected {
             self.list.select_row(Some(&r));
         }
@@ -519,6 +547,7 @@ impl Ui {
             .find(|n| n.id == id)
             .map(|n| (n.text.clone(), n.modified));
         let Some((text, modified)) = found else { return changed };
+        *self.active_folder.borrow_mut() = self.notes.borrow().iter().find(|n| n.id == id).and_then(|n| n.folder.clone());
         *self.current.borrow_mut() = Some(id.to_string());
         self.comp_hide();
         self.sel_pop.popdown();
@@ -565,6 +594,8 @@ impl Ui {
             self.flush();
             let mut note = store::create();
             note.workspace = self.selected_ws.borrow().clone();
+            note.folder = self.new_note_folder();
+            self.reveal_folder(note.folder.as_deref());
             let id = note.id.clone();
             {
                 let mut notes = self.notes.borrow_mut();
@@ -591,12 +622,11 @@ impl Ui {
             }
             self.dirty.set(false);
             *self.current.borrow_mut() = None;
-            let sel = self.selected_ws.borrow().clone();
             let next = self
                 .notes
                 .borrow()
                 .iter()
-                .find(|n| sel.is_none() || n.workspace == sel)
+                .find(|n| self.in_view(n))
                 .map(|n| n.id.clone());
             match next {
                 Some(n) => {
@@ -1398,6 +1428,13 @@ fn build_ui(app: &adw::Application) {
         .css_classes(["tonal-circle", "accent"])
         .valign(gtk::Align::Center)
         .build();
+    let folder_btn = gtk::Button::builder()
+        .child(&icon('\u{F0257}', "folder-new-symbolic"))
+        .tooltip_text("New folder")
+        .css_classes(["tonal-circle"])
+        .valign(gtk::Align::Center)
+        .visible(false)
+        .build();
     let titles = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
     titles.append(&list_title);
     titles.append(&count);
@@ -1414,6 +1451,7 @@ fn build_ui(app: &adw::Application) {
     let list_head = gtk::Box::builder().spacing(8).margin_top(12).margin_bottom(8).margin_start(8).margin_end(8).build();
     list_head.append(&nav_toggle);
     list_head.append(&titles);
+    list_head.append(&folder_btn);
     list_head.append(&new_btn);
     let list_handle = gtk::WindowHandle::new();
     list_handle.set_child(Some(&list_head));
@@ -1581,6 +1619,13 @@ fn build_ui(app: &adw::Application) {
         edit_ws_btn: edit_ws_btn.clone(),
         workspaces: RefCell::new(store::load_workspaces()),
         selected_ws: RefCell::new(None),
+        folders: RefCell::new(store::load_folders()),
+        active_folder: RefCell::new(None),
+        rows: RefCell::new(Vec::new()),
+        folder_btn: folder_btn.clone(),
+        collapsed: RefCell::new(
+            store::load_settings().get("folders.collapsed").map(|s| s.split(',').filter(|x| !x.is_empty()).map(String::from).collect()).unwrap_or_default(),
+        ),
         delete_btn: delete_btn.clone(),
         live: Cell::new(true),
         overlays: RefCell::new(Vec::new()),
@@ -1609,8 +1654,18 @@ fn build_ui(app: &adw::Application) {
         let ui = ui.clone();
         list.set_header_func(move |row, before| {
             let notes = ui.notes.borrow();
-            let Some(n) = notes.get(row.index() as usize) else { return row.set_header(None::<&gtk::Widget>) };
-            let prev = before.and_then(|b| notes.get(b.index() as usize)).map(|p| p.pinned);
+            let rows = ui.rows.borrow();
+            let id = match rows.get(row.index() as usize) {
+                Some(folders::Item::Note(id)) if !ui.tree_mode() => id,
+                _ => return row.set_header(None::<&gtk::Widget>),
+            };
+            let Some(n) = notes.iter().find(|n| &n.id == id) else { return row.set_header(None::<&gtk::Widget>) };
+            let prev = before
+                .and_then(|b| match rows.get(b.index() as usize) {
+                    Some(folders::Item::Note(id)) => notes.iter().find(|n| &n.id == id),
+                    _ => None,
+                })
+                .map(|p| p.pinned);
             if notes.iter().any(|n| n.pinned) && prev != Some(n.pinned) {
                 let l = gtk::Label::builder().label(if n.pinned { "Pinned" } else { "Notes" }).xalign(0.0).css_classes(["group-header"]).build();
                 row.set_header(Some(&l));
@@ -1624,14 +1679,27 @@ fn build_ui(app: &adw::Application) {
         let ui = ui.clone();
         list.set_filter_func(move |row| {
             let notes = ui.notes.borrow();
-            let Some(n) = notes.get(row.index() as usize) else { return false };
-            if let Some(ws) = ui.selected_ws.borrow().as_ref() {
-                if n.workspace.as_ref() != Some(ws) {
-                    return false;
+            let q = ui.search.text().to_lowercase();
+            let item = ui.rows.borrow().get(row.index() as usize).cloned();
+            let n = match item {
+                // folders show only while nothing is searched, and not inside a folded folder
+                Some(folders::Item::Folder(id)) => {
+                    let parent = ui.folders.borrow().iter().find(|f| f.id == id).and_then(|f| f.parent.clone());
+                    return q.trim().is_empty() && !ui.under_collapsed(parent.as_deref());
                 }
+                Some(folders::Item::Note(id)) => match notes.iter().find(|n| n.id == id) {
+                    Some(n) => n,
+                    None => return false,
+                },
+                None => return false,
+            };
+            if !ui.in_view(n) {
+                return false;
+            }
+            if q.trim().is_empty() && ui.under_collapsed(n.folder.as_deref()) {
+                return false;
             }
             // `#tag` words select tags, the rest is searched in the text
-            let q = ui.search.text().to_lowercase();
             let mut words = Vec::new();
             for w in q.split_whitespace() {
                 match w.strip_prefix('#').filter(|t| !t.is_empty()) {
@@ -1675,8 +1743,7 @@ fn build_ui(app: &adw::Application) {
                 return;
             }
             let Some(row) = row else { return };
-            let id = ui.notes.borrow().get(row.index() as usize).map(|n| n.id.clone());
-            let Some(id) = id else { return };
+            let Some(folders::Item::Note(id)) = ui.rows.borrow().get(row.index() as usize).cloned() else { return };
             if ui.current.borrow().as_deref() == Some(id.as_str()) {
                 return;
             }
@@ -1684,6 +1751,22 @@ fn build_ui(app: &adw::Application) {
                 let ui = ui.clone();
                 glib::idle_add_local_once(move || ui.refresh_list());
             }
+        });
+    }
+    {
+        // a click on a folder row folds / unfolds it
+        let u3 = ui.clone();
+        list.connect_row_activated(move |_, row| {
+            let ui = u3.clone();
+            let Some(folders::Item::Folder(id)) = ui.rows.borrow().get(row.index() as usize).cloned() else { return };
+            let ui = ui.clone();
+            glib::idle_add_local_once(move || ui.toggle_folder(&id));
+        });
+        ui.install_root_drop();
+        let u2 = ui.clone();
+        folder_btn.connect_clicked(move |b| {
+            let Some(ws) = u2.selected_ws.borrow().clone() else { return };
+            u2.prompt_name(b.upcast_ref(), "New folder", "", move |ui, name| ui.create_folder(&name, None, &ws));
         });
     }
     {

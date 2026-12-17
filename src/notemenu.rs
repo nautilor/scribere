@@ -23,6 +23,7 @@ impl Ui {
         let Some(src) = src else { return };
         let mut copy = store::duplicate(&src.text);
         copy.workspace = src.workspace.clone();
+        copy.folder = src.folder.clone();
         copy.tags = src.tags.clone();
         let new_id = copy.id.clone();
         {
@@ -39,6 +40,9 @@ impl Ui {
         {
             let mut notes = self.notes.borrow_mut();
             if let Some(n) = notes.iter_mut().find(|n| n.id == id) {
+                if n.workspace != ws {
+                    n.folder = None; // folders belong to one workspace
+                }
                 n.workspace = ws;
             }
             store::save_assignments(&notes);
@@ -92,6 +96,15 @@ impl Ui {
                     continue;
                 }
                 col.append(&item('\u{F024B}', "folder-symbolic", &name, false, Box::new(move |ui, id| ui.move_note(id, ws.clone()))));
+            }
+        }
+        if let Some(ws) = note.workspace.as_deref() {
+            let targets = self.folder_targets(ws, note.folder.as_deref());
+            if !targets.is_empty() {
+                col.append(&gtk::Label::builder().label("Folder").xalign(0.0).css_classes(["section-label"]).margin_start(12).build());
+                for (folder, name) in targets {
+                    col.append(&item('\u{F024B}', "folder-symbolic", &name, false, Box::new(move |ui, id| ui.move_note_to_folder(id, folder.clone()))));
+                }
             }
         }
         col.append(&item(crate::MDI_DELETE, "user-trash-symbolic", "Move to trash", true, Box::new(|ui, id| ui.delete_note(id))));

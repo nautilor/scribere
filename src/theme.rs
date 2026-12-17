@@ -428,6 +428,11 @@ button.nav-row {
 }
 button.nav-row:hover   { background: alpha(@m3_on_surface, 0.07); }
 button.nav-row:checked { background: @m3_secondary_container; color: @m3_on_secondary_container; }
+.folder-icon { color: @m3_on_surface_variant; }
+list.notes-list > row.folder-list-row { padding: 8px 12px; }
+.folder-list-row .folder-name { font-weight: 600; }
+.folder-chevron { color: @m3_on_surface_variant; }
+list.notes-list > row.drop-target { background: @m3_secondary_container; }
 .nav-count { font-size: 12px; font-weight: 600; color: @m3_on_surface_variant; }
 button.nav-row:checked .nav-count { color: @m3_on_secondary_container; }
 

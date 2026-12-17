@@ -15,6 +15,8 @@ pub struct Note {
     pub text: String,
     pub modified: i64,
     pub workspace: Option<String>,
+    /// folder inside the workspace (always one of that workspace's folders)
+    pub folder: Option<String>,
     pub tags: Vec<String>,
     pub pinned: bool,
 }
@@ -80,7 +82,7 @@ fn derive(text: &str) -> (String, String) {
 impl Note {
     fn build(id: String, text: String, modified: i64) -> Note {
         let (title, snippet) = derive(&text);
-        Note { id, title, snippet, text, modified, workspace: None, tags: Vec::new(), pinned: false }
+        Note { id, title, snippet, text, modified, workspace: None, folder: None, tags: Vec::new(), pinned: false }
     }
 
     pub fn set_text(&mut self, text: String) {
@@ -121,7 +123,9 @@ pub fn load_all() -> Vec<Note> {
     let assigned = load_assignments();
     let tags = load_tags();
     let pinned = load_pinned();
+    let placed = load_placements();
     for n in notes.iter_mut() {
+        n.folder = placed.get(&n.id).cloned();
         n.pinned = pinned.contains(&n.id);
         n.workspace = assigned.get(&n.id).cloned();
         n.tags = tags.get(&n.id).cloned().unwrap_or_default();
@@ -254,6 +258,62 @@ pub fn save_assignments(notes: &[Note]) {
     save_tags(notes);
     let pins: String = notes.iter().filter(|n| n.pinned).map(|n| format!("{}\n", n.id)).collect();
     let _ = fs::write(dir().join("pinned.tsv"), pins);
+    let placed: String = notes.iter().filter_map(|n| Some(format!("{}\t{}\n", n.id, n.folder.as_ref()?))).collect();
+    let _ = fs::write(dir().join("placements.tsv"), placed);
+}
+
+// ---------- folders ----------
+
+/// A folder inside a workspace. Folders nest through `parent`; notes stay flat files on disk.
+#[derive(Clone, Debug)]
+pub struct Folder {
+    pub id: String,
+    pub name: String,
+    pub parent: Option<String>,
+    pub workspace: String,
+}
+
+pub fn new_folder_id(existing: &[Folder]) -> String {
+    let mut ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    while existing.iter().any(|f| f.id == format!("f{ms}")) {
+        ms += 1;
+    }
+    format!("f{ms}")
+}
+
+/// `folders.tsv`: `id<TAB>name<TAB>parent-id (or empty)<TAB>workspace-id`.
+pub fn load_folders() -> Vec<Folder> {
+    let text = fs::read_to_string(dir().join("folders.tsv")).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let mut f = l.split('\t');
+            Some(Folder {
+                id: f.next()?.to_string(),
+                name: f.next()?.to_string(),
+                parent: f.next().filter(|p| !p.is_empty()).map(String::from),
+                workspace: f.next()?.to_string(),
+            })
+        })
+        .collect()
+}
+
+pub fn save_folders(list: &[Folder]) {
+    let text: String = list
+        .iter()
+        .map(|f| format!("{}\t{}\t{}\t{}\n", f.id, clean(&f.name), f.parent.as_deref().unwrap_or(""), f.workspace))
+        .collect();
+    let _ = fs::write(dir().join("folders.tsv"), text);
+}
+
+/// `placements.tsv`: `note-id<TAB>folder-id`, only for notes inside a folder.
+fn load_placements() -> std::collections::HashMap<String, String> {
+    let text = fs::read_to_string(dir().join("placements.tsv")).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let (n, f) = l.split_once('\t')?;
+            Some((n.to_string(), f.to_string()))
+        })
+        .collect()
 }
 
 /// `pinned.tsv`: one note id per line.

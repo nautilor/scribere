@@ -174,8 +174,14 @@ impl Ui {
     /// Switch the sidebar to a workspace (`None` = all notes).
     pub fn set_workspace(self: &Rc<Self>, ws: Option<String>) {
         self.flush();
-        *self.selected_ws.borrow_mut() = ws.clone();
-        let belongs = |n: &Note| ws.is_none() || n.workspace == ws;
+        *self.selected_ws.borrow_mut() = ws;
+        *self.active_folder.borrow_mut() = None;
+        self.reselect_view();
+    }
+
+    /// After the view changed: keep the open note if it is still shown, else open the first one.
+    pub fn reselect_view(self: &Rc<Self>) {
+        let belongs = |n: &Note| self.in_view(n);
         let cur = self.current.borrow().clone();
         let (keep, first) = {
             let notes = self.notes.borrow();
@@ -236,6 +242,9 @@ impl Ui {
         {
             let mut notes = self.notes.borrow_mut();
             if let Some(n) = notes.iter_mut().find(|n| n.id == id) {
+                if n.workspace != ws {
+                    n.folder = None; // folders belong to one workspace
+                }
                 n.workspace = ws.clone();
             }
             store::save_assignments(&notes);
@@ -465,9 +474,11 @@ impl Ui {
             let mut notes = self.notes.borrow_mut();
             for n in notes.iter_mut().filter(|n| n.workspace.as_deref() == Some(id)) {
                 n.workspace = None; // notes are kept, only the grouping goes away
+                n.folder = None;
             }
             store::save_assignments(&notes);
         }
+        self.drop_workspace_folders(id);
         self.apply_ws_css();
         if self.selected_ws.borrow().as_deref() == Some(id) {
             self.set_workspace(None);

@@ -112,12 +112,13 @@ impl Ui {
 
     /// Open a note, switching workspace first if it is hidden by the current view.
     pub fn open_note(self: &Rc<Self>, id: &str) {
-        let ws = self.notes.borrow().iter().find(|n| n.id == id).map(|n| n.workspace.clone());
-        let Some(ws) = ws else { return };
+        let found = self.notes.borrow().iter().find(|n| n.id == id).cloned();
+        let Some(note) = found else { return };
         let sel = self.selected_ws.borrow().clone();
-        if sel.is_some() && sel != ws {
-            self.set_workspace(ws);
+        if sel.is_some() && sel != note.workspace {
+            self.set_workspace(note.workspace.clone());
         }
+        self.reveal_folder(note.folder.as_deref());
         self.select_note(id);
         self.refresh_list();
     }
@@ -138,6 +139,8 @@ impl Ui {
                 let mut note = store::create();
                 note.set_text(format!("# {title}\n"));
                 note.workspace = self.selected_ws.borrow().clone();
+                note.folder = self.new_note_folder();
+                self.reveal_folder(note.folder.as_deref());
                 note.save();
                 let id = note.id.clone();
                 {

@@ -271,6 +271,24 @@ that also shows the workspace **name**. `All` is neutral when idle and uses the 
   lists `No workspace` + all workspaces. Assigning while a *different* workspace is selected switches the view
   to the target so the note stays visible.
 
+### 6.4 Folders
+
+Each workspace can hold a tree of **folders** (nesting is unlimited). Notes stay flat files; the tree is metadata:
+
+- `folders.tsv`: `id<TAB>name<TAB>parent-id (or empty)<TAB>workspace-id`.
+- `placements.tsv`: `note-id<TAB>folder-id`, only for notes inside a folder.
+- With a workspace selected, the **note list** (middle column) is a tree: folders first (by name), then the notes
+  of that level; children are indented. Clicking a folder row folds / unfolds it (`folders.collapsed` in
+  `settings.tsv`). The count on a folder includes its subfolders. "All notes" stays a flat list.
+- Searching or filtering by tag flattens the tree: matching notes show, folder rows hide.
+- **New folder** button in the list header (only with a workspace selected). Right-click a folder: New subfolder,
+  Rename, Delete. Deleting moves its notes and subfolders up to the parent; no note is deleted.
+- **Drag and drop**: drag a note or a folder onto a folder to move it in; onto a note to file it beside that
+  note; onto empty space to move it to the top level. A folder cannot go into itself or its own subfolders.
+- A note's right-click menu also has a **Folder** section (paths of the workspace's folders).
+- New notes land in the folder last clicked or last opened. Changing a note's workspace clears its folder;
+  deleting a workspace deletes its folders.
+
 ---
 
 ## 7. Interaction

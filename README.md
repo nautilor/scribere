@@ -31,6 +31,7 @@ Notes are plain `.md` files, so they are yours: no database, no lock-in, easy to
 
 **Organising**
 - **Workspaces** with your own colours and icons (work, personal, ...), shown in a navigation column with counts.
+- **Folders and subfolders** inside each workspace, shown as a tree in the note list; drag notes and folders to reorganize, right-click a folder to add, rename or delete.
 - Note list with relative time, task progress (`2 of 5`), workspace tags, instant filtering of the full text.
 - **Command palette** (Ctrl+K): fuzzy search over commands, workspaces, notes and the headings of the open note.
 - Three **resizable columns** (workspaces | notes | editor); widths are remembered.
@@ -179,6 +180,7 @@ Everything lives in `~/.local/share/scribere/` (or `$XDG_DATA_HOME/scribere/`):
 | --- | --- |
 | `note-*.md` | one markdown file per note |
 | `workspaces.tsv`, `assignments.tsv` | workspaces and which note belongs to which |
+| `folders.tsv`, `placements.tsv` | folder tree per workspace and which note sits in which folder |
 | `themes.tsv` | your custom themes |
 | `settings.tsv` | settings, keybindings, pane widths |
 | `spell-personal.txt` | words you added to the dictionary |
