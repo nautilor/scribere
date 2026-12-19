@@ -15,6 +15,7 @@ mod preview;
 mod settings_ui;
 mod spell;
 mod store;
+mod table;
 mod theme;
 mod themes;
 mod vim;
@@ -187,8 +188,10 @@ struct EmbedOverlay {
     key: String,
     widget: gtk::Widget,
     width: i32,
-    height: i32,
+    height: Cell<i32>,
     span: i32,
+    /// set for [`markdown::EmbedKind::Table`]; `widget` is then the holder in the editor overlay
+    table: Option<Rc<table::Table>>,
     mark: RefCell<Option<gtk::TextMark>>,
     /// last position given to the widget; (i32::MIN, _) = hidden
     last: Cell<(i32, i32)>,
@@ -725,14 +728,23 @@ impl Ui {
             if mark.is_deleted() {
                 continue;
             }
-            let (a, b) = self.embed_tag_range(img.kind, &self.buffer.iter_at_mark(&mark));
+            // a table's source changes length as it is edited: clear the tag everywhere
+            let (a, b) = if img.table.is_some() { self.buffer.bounds() } else { self.embed_tag_range(img, &self.buffer.iter_at_mark(&mark)) };
             self.buffer.remove_tag_by_name(&name, &a, &b);
             img.spaced.set(false);
         }
     }
 
-    fn embed_tag_range(&self, kind: markdown::EmbedKind, it: &gtk::TextIter) -> (gtk::TextIter, gtk::TextIter) {
+    fn embed_tag_range(&self, img: &EmbedOverlay, it: &gtk::TextIter) -> (gtk::TextIter, gtk::TextIter) {
+        let kind = img.kind;
         let mut end = *it;
+        if kind == markdown::EmbedKind::Table {
+            // the room for the grid goes on the table's last line
+            end.forward_chars(img.span);
+            let mut start = end;
+            start.set_line_offset(0);
+            return (start, end);
+        }
         if kind == markdown::EmbedKind::Math {
             end.forward_char();
         } else if !end.ends_line() {
@@ -742,7 +754,7 @@ impl Ui {
     }
 
     /// Keep one widget per embed; widgets are reused while their source is unchanged.
-    fn sync_embeds(&self, refs: &[markdown::Embed]) {
+    fn sync_embeds(self: &Rc<Self>, refs: &[markdown::Embed]) {
         use markdown::EmbedKind as K;
         let mut pool = self.images.borrow_mut();
         for img in pool.iter() {
@@ -753,10 +765,37 @@ impl Ui {
         let mut next: Vec<EmbedOverlay> = Vec::new();
         for r in refs {
             let key = format!("{}:{}", r.kind as u8, r.src);
-            let img = match pool.iter().position(|i| i.key == key) {
-                Some(p) => pool.remove(p),
+            let found = pool.iter().position(|i| match &i.table {
+                Some(t) => r.kind == K::Table && *t.key.borrow() == r.src,
+                None => i.key == key,
+            });
+            let img = match found {
+                Some(p) => {
+                    let img = pool.remove(p);
+                    if let Some(t) = &img.table {
+                        t.range.set((r.offset, r.offset + r.span));
+                        let (_, h) = t.natural_size();
+                        img.height.set(h);
+                    }
+                    img
+                }
                 None => {
+                    let mut table = None;
                     let (widget, width, height): (gtk::Widget, i32, i32) = match r.kind {
+                        K::Table => {
+                            let Some(model) = table::parse(&r.src) else { continue };
+                            let ui = self.clone();
+                            let commit: table::Commit = Rc::new(move |(a, b), text| ui.replace_range(a, b, text));
+                            let t = table::Table::new(&r.src, model, (r.offset, r.offset + r.span), commit);
+                            let (w, h) = t.natural_size();
+                            // a holder clips the grid when it is scrolled partly out of view
+                            let holder = gtk::Fixed::builder().halign(gtk::Align::Start).valign(gtk::Align::Start).overflow(gtk::Overflow::Hidden).visible(false).build();
+                            holder.put(&t.root, 0.0, 0.0);
+                            self.editor_scroll.add_overlay(&holder);
+                            self.editor_scroll.set_clip_overlay(&holder, true);
+                            table = Some(t);
+                            (holder.upcast(), w, h)
+                        }
                         K::Image => {
                             let Some((pic, w, h)) = images::resolve(&r.src).and_then(|p| images::picture(&p)) else { continue };
                             (pic.upcast(), w, h)
@@ -773,14 +812,17 @@ impl Ui {
                             (label.upcast(), w, h)
                         }
                     };
-                    self.image_layer.put(&widget, 0.0, 0.0);
-                    widget.set_opacity(0.0);
+                    if table.is_none() {
+                        self.image_layer.put(&widget, 0.0, 0.0);
+                        widget.set_opacity(0.0);
+                    }
                     EmbedOverlay {
                         kind: r.kind,
                         key,
                         widget,
                         width,
-                        height,
+                        height: Cell::new(height),
+                        table,
                         span: r.span,
                         mark: RefCell::new(None),
                         last: Cell::new((i32::MIN, 0)),
@@ -797,7 +839,11 @@ impl Ui {
             next.push(img);
         }
         for old in pool.drain(..) {
-            self.image_layer.remove(&old.widget);
+            if old.table.is_some() {
+                self.editor_scroll.remove_overlay(&old.widget);
+            } else {
+                self.image_layer.remove(&old.widget);
+            }
         }
         *pool = next;
     }
@@ -806,7 +852,7 @@ impl Ui {
         let (name, prop, value) = match img.kind {
             markdown::EmbedKind::Math => (format!("math-gap-{}", img.width), "letter-spacing", (img.width + 2) * pango::SCALE),
             _ => {
-                let gap = img.height + 12;
+                let gap = img.height.get() + if img.table.is_some() { 4 } else { 12 };
                 (format!("img-gap-{gap}"), "pixels-below-lines", gap)
             }
         };
@@ -816,7 +862,7 @@ impl Ui {
             tag.set_property(prop, value);
             table.add(&tag);
         }
-        let (a, b) = self.embed_tag_range(img.kind, it);
+        let (a, b) = self.embed_tag_range(img, it);
         self.buffer.apply_tag_by_name(&name, &a, &b);
         *img.gap_tag.borrow_mut() = Some(name);
         img.spaced.set(true);
@@ -837,6 +883,38 @@ impl Ui {
                 self.space_embed(img, &it);
                 moved = true;
             }
+            if let Some(t) = &img.table {
+                // the grid sits where its (hidden) source starts; the holder clips what is scrolled out
+                let (w, h) = t.natural_size();
+                if h != img.height.get() {
+                    img.height.set(h);
+                    img.spaced.set(false); // the room reserved below changes with the height
+                    moved = true;
+                }
+                let (y, _) = self.view.line_yrange(&it);
+                let (wx, wy) = self.view.buffer_to_window_coords(gtk::TextWindowType::Widget, self.view.left_margin(), y);
+                let (top, bottom) = (wy.max(0), (wy + h).min(view_h));
+                let holder = img.widget.downcast_ref::<gtk::Fixed>().expect("table holder");
+                if bottom <= top {
+                    if img.last.get().0 != i32::MIN {
+                        img.last.set((i32::MIN, 0));
+                        holder.set_visible(false);
+                        moved = true;
+                    }
+                    continue;
+                }
+                let pos = (wx, wy);
+                if img.last.get() != pos || holder.height_request() != bottom - top || holder.width_request() != w {
+                    img.last.set(pos);
+                    holder.set_margin_start(wx.max(0));
+                    holder.set_margin_top(top);
+                    holder.set_size_request(w, bottom - top);
+                    holder.move_(&t.root, 0.0, (wy - top) as f64);
+                    holder.set_visible(true);
+                    moved = true;
+                }
+                continue;
+            }
             let (bx, by) = match img.kind {
                 K::Math => {
                     // line geometry from a visible neighbour of the (collapsed) source
@@ -851,20 +929,20 @@ impl Ui {
                     };
                     let x = self.view.iter_location(&it).x();
                     match rect {
-                        Some(r) => (x, r.y() + (r.height() - img.height) / 2),
+                        Some(r) => (x, r.y() + (r.height() - img.height.get()) / 2),
                         None => {
                             let (y, h) = self.view.line_yrange(&it);
-                            (x, y + (h - img.height) / 2)
+                            (x, y + (h - img.height.get()) / 2)
                         }
                     }
                 }
                 _ => {
                     let (y, h) = self.view.line_yrange(&it);
-                    (self.view.left_margin(), y + h - (img.height + 12) + 6)
+                    (self.view.left_margin(), y + h - (img.height.get() + 12) + 6)
                 }
             };
             let (wx, wy) = self.view.buffer_to_window_coords(gtk::TextWindowType::Widget, bx, by);
-            let visible = wy + img.height > 0 && wy < view_h;
+            let visible = wy + img.height.get() > 0 && wy < view_h;
             let pos = if visible { (wx, wy) } else { (i32::MIN, 0) };
             if img.last.get() != pos {
                 moved = true;

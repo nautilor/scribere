@@ -206,6 +206,8 @@ pub enum EmbedKind {
     Math,
     /// `$$...$$`: rendered text under the first line (`offset` = line start)
     BlockMath,
+    /// a whole GFM table (`offset`..`offset + span`), shown as an editable grid; `src` is its text
+    Table,
 }
 
 /// Something drawn over the text instead of (or below) its markdown source.
@@ -364,7 +366,8 @@ pub fn highlight(buf: &gtk::TextBuffer, live: bool, cursor: (i32, i32)) -> (Vec<
     let first_end = text.find('\n').unwrap_or(text.len());
     apply("firstline", 0, first_end);
 
-    let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_GFM | Options::ENABLE_MATH;
+    let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES | Options::ENABLE_GFM | Options::ENABLE_MATH;
+    let mut in_table = false;
     let mut code_ranges: Vec<(usize, usize)> = Vec::new();
     let mut code_state: Option<(ParseState, ScopeStack)> = None;
     for (event, r) in Parser::new_ext(&text, opts).into_offset_iter() {
@@ -466,12 +469,26 @@ pub fn highlight(buf: &gtk::TextBuffer, live: bool, cursor: (i32, i32)) -> (Vec<
                     off += line.len();
                 }
             }
-            Event::Start(Tag::Image { dest_url, .. }) => {
+            Event::Start(Tag::Table(_)) => {
+                in_table = true;
+                // only top-level tables become a grid (not ones inside quotes or lists)
+                if r.start == 0 || text.as_bytes()[r.start - 1] == b'\n' {
+                    let mut end = r.end;
+                    while end > r.start && text.as_bytes()[end - 1] == b'\n' {
+                        end -= 1;
+                    }
+                    let nl = usize::from(text.as_bytes().get(end) == Some(&b'\n'));
+                    apply("hidden", r.start, end + nl);
+                    embeds.push(Embed { kind: EmbedKind::Table, offset: map[r.start], span: map[end] - map[r.start], src: text[r.start..end].to_string() });
+                }
+            }
+            Event::End(TagEnd::Table) => in_table = false,
+            Event::Start(Tag::Image { dest_url, .. }) if !in_table => {
                 apply("link", r.start, r.end);
                 let ls = text[..r.start].rfind('\n').map_or(0, |i| i + 1);
                 embeds.push(Embed { kind: EmbedKind::Image, offset: map[ls], span: 0, src: dest_url.to_string() });
             }
-            Event::InlineMath(t) | Event::DisplayMath(t) => {
+            Event::InlineMath(t) | Event::DisplayMath(t) if !in_table => {
                 let display = s.starts_with("$$");
                 let n = if display { 2 } else { 1 };
                 let (l0, l1) = (line_at(r.start), line_at(r.end.saturating_sub(1)));

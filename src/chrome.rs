@@ -82,7 +82,9 @@ impl Ui {
             // `off` is the char offset of "[": flip the character after it
             ui.replace_range(off + 1, off + 2, if checked { "x" } else { " " });
         });
-        *self.preview_links.borrow_mut() = preview::render(&self.preview_view, &text, toggle);
+        let ui = self.clone();
+        let commit: crate::table::Commit = Rc::new(move |(a, b), t| ui.replace_range(a, b, t));
+        *self.preview_links.borrow_mut() = preview::render(&self.preview_view, &text, toggle, commit);
         preview::apply_theme(&self.preview_view);
         glib::idle_add_local_once(move || adj.set_value(keep));
     }

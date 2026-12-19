@@ -211,6 +211,43 @@ textview.note-text { font-size: 16px; font-family: "JetBrainsMono Nerd Font Prop
 .md-cell.md-th { background: @m3_container_highest; font-weight: 700; }
 .md-cell.md-td { background: @m3_container_high; }
 .md-cell link { color: @m3_accent_text; }
+.md-etable { margin: 2px 0; }
+.md-ecell {
+  padding: 0;
+  min-height: 0;
+  border-style: solid;
+  border-color: alpha(@m3_outline, 0.5);
+  border-width: 0 1px 1px 0;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  caret-color: @m3_primary;
+}
+.md-ecell text { background: transparent; color: inherit; }
+.md-ecell.md-e-left { border-left-width: 1px; }
+.md-ecell.md-eth { background: @m3_container_highest; font-weight: 700; border-top-width: 1px; }
+.md-ecell.md-etd { background: @m3_container_high; }
+.md-ecell:focus { background: mix(@m3_container_high, @m3_primary, 0.18); }
+.md-ecell.md-eth.md-e-left { border-top-left-radius: 8px; }
+.md-ecell.md-eth.md-e-right { border-top-right-radius: 8px; }
+.md-ecell.md-e-bottom.md-e-left { border-bottom-left-radius: 8px; }
+.md-ecell.md-e-bottom.md-e-right { border-bottom-right-radius: 8px; }
+.md-ctl {
+  min-width: 20px;
+  min-height: 20px;
+  margin: 3px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: @m3_container_highest;
+  color: @m3_on_surface_variant;
+  box-shadow: none;
+  opacity: 0;
+  transition: opacity 140ms cubic-bezier(0.2, 0, 0, 1), background-color 140ms;
+}
+.md-ctl:hover, .md-ctl.hot, .md-etable.near .md-ctl-add { opacity: 1; }
+.md-ctl-add:hover { background: @m3_primary; color: @m3_on_primary; }
+.md-ctl-x:hover { background: @m3_tertiary_container; color: @m3_on_tertiary_container; }
+.md-ctl:disabled { opacity: 0; }
 .math-label { font-size: 16px; font-style: italic; color: @m3_on_surface; }
 .math-label.math-display { font-size: 20px; }
 .md-image { border-radius: 8px; }

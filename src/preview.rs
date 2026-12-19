@@ -7,6 +7,11 @@ use gtk::{gdk, gio, glib, pango, prelude::*};
 use pulldown_cmark::{Alignment, BlockQuoteKind, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::{cell::RefCell, rc::Rc};
 
+thread_local! {
+    /// Editable tables of the last render, kept so typing in a cell is not interrupted by the re-render.
+    static TABLES: RefCell<Vec<Rc<crate::table::Table>>> = const { RefCell::new(Vec::new()) };
+}
+
 pub enum LinkTarget {
     Url(String),
     Note(String),
@@ -102,6 +107,8 @@ struct TableState {
     rows: Vec<Vec<String>>,
     row: Vec<String>,
     cell: String,
+    /// byte range of the source when it is a top-level table (editable)
+    src: Option<(usize, usize)>,
 }
 
 fn esc(s: &str) -> String {
@@ -157,8 +164,10 @@ fn kind_name(k: BlockQuoteKind) -> (&'static str, &'static str) {
 
 /// Render `text` into the preview view. `on_toggle(source_char_offset_of_[, checked)`
 /// is called when a checkbox is clicked. Returns the clickable links.
-pub fn render(view: &gtk::TextView, text: &str, on_toggle: Rc<dyn Fn(i32, bool)>) -> Vec<PreviewLink> {
+pub fn render(view: &gtk::TextView, text: &str, on_toggle: Rc<dyn Fn(i32, bool)>, commit: crate::table::Commit) -> Vec<PreviewLink> {
     let buf = view.buffer();
+    let old_tables: Vec<(Rc<crate::table::Table>, Option<(usize, usize, i32)>)> =
+        TABLES.with(|t| t.take()).into_iter().map(|t| { let f = t.focus_info(); (t, f) }).collect();
 
     let mut out = String::new();
     let mut tags: Vec<(String, usize, usize)> = Vec::new();
@@ -337,7 +346,9 @@ pub fn render(view: &gtk::TextView, text: &str, on_toggle: Rc<dyn Fn(i32, bool)>
                 }
             }
             Event::Start(Tag::Table(aligns)) => {
-                table = Some(TableState { aligns, rows: vec![], row: vec![], cell: String::new() });
+                let top = r.start == 0 || text.as_bytes()[r.start - 1] == b'\n';
+                let end = text[..r.end].trim_end_matches('\n').len();
+                table = Some(TableState { aligns, rows: vec![], row: vec![], cell: String::new(), src: top.then_some((r.start, end)) });
             }
             Event::End(TagEnd::TableHead) | Event::End(TagEnd::TableRow) => {
                 if let Some(t) = table.as_mut() {
@@ -495,6 +506,7 @@ pub fn render(view: &gtk::TextView, text: &str, on_toggle: Rc<dyn Fn(i32, bool)>
     anchored.extend(images.into_iter().map(|(idx, p)| (idx, Anchored::Image(p))));
     anchored.extend(done_tables.into_iter().map(|(idx, t)| (idx, Anchored::Table(t))));
     anchored.sort_by_key(|(idx, _)| std::cmp::Reverse(*idx));
+    let mut new_tables: Vec<Rc<crate::table::Table>> = Vec::new();
     for (idx, what) in anchored {
         let mut it = buf.iter_at_offset(map[idx]);
         let mut next = it;
@@ -513,9 +525,37 @@ pub fn render(view: &gtk::TextView, text: &str, on_toggle: Rc<dyn Fn(i32, bool)>
                     view.add_child_at_anchor(&pic, &anchor);
                 }
             }
-            Anchored::Table(t) => view.add_child_at_anchor(&build_table(&t), &anchor),
+            Anchored::Table(t) => {
+                let editable = t.src.and_then(|(a, b)| {
+                    let (a, b) = (a.min(text.len()), b.min(text.len()));
+                    let src = &text[a..b];
+                    let range = (src_map[a], src_map[b]);
+                    // reuse the widget of the previous render when the table did not change
+                    if let Some(i) = old_tables.iter().position(|(o, _)| *o.key.borrow() == src && o.root.parent().is_none() && !new_tables.iter().any(|n: &Rc<crate::table::Table>| Rc::ptr_eq(n, o))) {
+                        let (o, focus) = &old_tables[i];
+                        o.range.set(range);
+                        if let Some(f) = *focus {
+                            let o = o.clone();
+                            glib::idle_add_local_once(move || o.restore_focus(f));
+                        }
+                        return Some(o.clone());
+                    }
+                    let model = crate::table::parse(src)?;
+                    Some(crate::table::Table::new(src, model, range, commit.clone()))
+                });
+                match editable {
+                    Some(e) => {
+                        view.add_child_at_anchor(&e.root, &anchor);
+                        new_tables.push(e);
+                    }
+                    None => view.add_child_at_anchor(&build_table(&t), &anchor),
+                }
+            }
         }
     }
+
+    new_tables.reverse(); // anchors were handled last to first
+    TABLES.with(|t| *t.borrow_mut() = new_tables);
 
     links
         .into_iter()
